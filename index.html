@@ -1,11 +1,456 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mi obrador</title><style> *{box-sizing:border-box}body{margin:0;background:#f8f4ed;color:#34382e;font:16px system-ui}header{background:#344b3b;color:white;padding:24px}h1{margin:0;font: bold 32px Georgia}main{max-width:900px;margin:auto;padding:16px}section,article{background:white;border:1px solid #e6dfd3;border-radius:16px;padding:18px;margin-bottom:14px}input,select,button{font:inherit;padding:12px;border:1px solid #ccc;border-radius:9px;max-width:100%}input,select{width:100%;margin:5px 0 12px}button{background:#344b3b;color:white;border:0;cursor:pointer;margin:4px}button.secondary{background:#e8e5dc;color:#344b3b}nav{display:flex;flex-wrap:wrap;margin-bottom:15px}label{display:block;font-weight:600}small{color:#777}#msg{white-space:pre-wrap;color:#a33} .line{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #eee;padding:10px 0} .money{font-weight:bold} [hidden]{display:none!important}</style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head><body><header><h1>Mi obrador</h1><div>Pedidos · producción · cuentas</div></header><main><section id="login"><h2>Bienvenida</h2><form id="auth"><label>Correo electrónico<input type="email" id="email" required autocomplete="username"></label><label>Contraseña<input type="password" id="password" required autocomplete="current-password"></label><button>Entrar</button></form></section><div id="app" hidden><button id="logout" class="secondary">Cerrar sesión</button><nav id="nav"></nav><section id="view"></section></div><p id="msg" role="alert"></p></main><script>
-const db=supabase.createClient('https://qabdowlcbxthzpsjkmfj.supabase.co','sb_publishable_Y7Yp3hEe2xx8hoeW4kLBvw_Qi6eA3c9');const $=id=>document.getElementById(id);const msg=s=>$('msg').textContent=s;const tables={clientes:'Clientes',productos:'Tartas',pedidos:'Pedidos',detalles_pedido:'Líneas de pedido',ingredientes:'Ingredientes',recetas:'Recetas',pagos:'Pagos',gastos:'Gastos'};let current='pedidos',data={};const money=n=>Number(n||0).toLocaleString('es-ES',{style:'currency',currency:'EUR'});function el(tag,text,parent){let e=document.createElement(tag);e.textContent=text;parent.append(e);return e}function button(text,parent,fn){let b=el('button',text,parent);b.onclick=fn;return b}async function load(t){let {data:d,error}=await db.from(t).select('*');if(error)throw error;return data[t]=d}function err(e){msg(e.message||String(e))}async function start(session){$('login').hidden=!!session;$('app').hidden=!session;if(!session){$('view').replaceChildren();data={};return}await show('pedidos')} $('auth').onsubmit=async e=>{e.preventDefault();msg('');let {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('password').value='';if(error)err(error)};$('logout').onclick=()=>db.auth.signOut();db.auth.onAuthStateChange((event,session)=>{setTimeout(()=>start(session).catch(err),0)});for(let [t,n] of Object.entries(tables))button(n,$('nav'),()=>show(t));button('Producción',$('nav'),()=>summary());button('Compras',$('nav'),()=>shopping());
-function title(t){let v=$('view');v.replaceChildren();el('h2',t,v);return v}function describe(row){return Object.entries(row).filter(([k,v])=>k!=='id'&&!k.endsWith('_id')&&v!==null&&k!=='created_at').map(([k,v])=>k.replaceAll('_',' ')+': '+(typeof v==='object'?JSON.stringify(v):v)).join(' · ')}async function show(t){current=t;msg('');let v=title(tables[t]);try{let rows=await load(t);button('Actualizar',v,()=>show(t));if(rows.length){button('Añadir',v,()=>editor(t,rows[0]));for(let r of rows){let a=el('article','',v);el('div',describe(r),a);button('Editar',a,()=>editor(t,r,true))}}else{el('p','Todavía no hay registros.',v);button('Añadir',v,()=>editor(t,null))} }catch(e){err(e)}}
-const guesses={clientes:['nombre','telefono','email','notas'],pedidos:['cliente_id','fecha_entrega','estado','notas'],detalles_pedido:['pedido_id','producto_id','cantidad','precio_unitario'],ingredientes:['nombre','unidad','precio'],recetas:['producto_id','ingrediente_id','cantidad'],pagos:['pedido_id','importe','fecha','metodo'],gastos:['concepto','importe','fecha'],productos:['nombre','tamano','precio']};const refs={cliente_id:'clientes',pedido_id:'pedidos',producto_id:'productos',ingrediente_id:'ingredientes'};async function editor(t,row,edit=false){let v=title((edit?'Editar ':'Añadir ')+tables[t]);let f=el('form','',v);let keys=row?Object.keys(row).filter(k=>!['id','created_at','updated_at','creado_en','actualizado_en'].includes(k)):guesses[t];let fields={};for(let k of keys){let l=el('label',k.replaceAll('_',' '),f);let x;if(refs[k]){x=el('select','',l);let blank=el('option','Seleccionar',x);blank.value='';for(let r of await load(refs[k])){let o=el('option',r.nombre?`${r.nombre} ${r.tamano||''}`:describe(r)||r.id,x);o.value=r.id}}else{x=el('input','',l);if(k.includes('fecha'))x.type='date';else if(/cantidad|precio|importe|coste|total/.test(k)){x.type='number';x.step='any'}else x.type='text'}if(edit&&row[k]!=null)x.value=String(row[k]).slice(0,x.type==='date'?10:undefined);fields[k]=x}let b=el('button','Guardar',f);b.type='submit';f.onsubmit=async e=>{e.preventDefault();msg('');b.disabled=true;let payload={};for(let [k,x] of Object.entries(fields))if(x.value!=='')payload[k]=x.type==='number'?Number(x.value):x.value;try{let q=edit?db.from(t).update(payload).eq('id',row.id):db.from(t).insert(payload);let {error}=await q;if(error)throw error;await show(t)}catch(e){err(e)}finally{b.disabled=false}};button('Volver',v,()=>show(t))}
-async function summary(){let v=title('Producción');try{let [p,d,pr]=await Promise.all(['pedidos','detalles_pedido','productos'].map(load));let active=new Set(p.filter(r=>!['entregado','entregada','cancelado','cancelada'].includes(String(r.estado).toLowerCase())).map(r=>r.id));for(let r of pr){let n=d.filter(x=>x.producto_id===r.id&&active.has(x.pedido_id)).reduce((s,x)=>s+Number(x.cantidad||0),0);el('p',`${r.nombre} · ${r.tamano}: ${n} unidades`,v)}}catch(e){err(e)}}async function shopping(){let v=title('Compras');try{let [p,d,r,i]=await Promise.all(['pedidos','detalles_pedido','recetas','ingredientes'].map(load));let active=new Set(p.filter(x=>!['entregado','entregada','cancelado','cancelada'].includes(String(x.estado).toLowerCase())).map(x=>x.id));if(!r.length){el('p','Introduce las recetas y cantidades por tarta antes de calcular la compra.',v);return}for(let ing of i){let n=0;for(let rec of r.filter(x=>x.ingrediente_id===ing.id)){let count=d.filter(x=>active.has(x.pedido_id)&&x.producto_id===rec.producto_id).reduce((s,x)=>s+Number(x.cantidad||0),0);n+=count*Number(rec.cantidad||0)}el('p',`${ing.nombre}: ${Number(n.toFixed(3))} ${ing.unidad||''}`,v)}}catch(e){err(e)}}
-</script></body></html>
+<!doctype html>
+<html lang="es" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mi obrador · Puesto 85</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f8f4ed;color:#344b3b;font:16px system-ui}
+header{background:#294838;color:white;padding:25px}
+h1{font: bold 34px Georgia;margin:0}
+h2{font: bold 26px Georgia;margin-top:0}
+h3{margin:10px 0}
+main{max-width:900px;margin:auto;padding:16px}
+section,article{background:white;border:1px solid #e1ddd3;border-radius:16px;padding:18px;margin-bottom:12px}
+input,select,textarea,button{font:inherit;padding:12px;border:1px solid #ccc;border-radius:10px;max-width:100%}
+input,select,textarea{width:100%;margin:5px 0 12px;background:white}
+button{background:#294838;color:white;border:0;cursor:pointer;margin:4px 2px}
+button:disabled{opacity:.5}
+.secondary{background:#e8e5dc;color:#294838}
+.danger{background:#a34545}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:15px 0}
+nav button{background:white;color:#294838;border:1px solid #ddd8cd;text-align:left;padding:17px 12px;margin:0;font-weight:bold}
+nav span{display:block;font-size:25px;margin-bottom:8px}
+label{display:block;font-weight:600}
+small{color:#777}
+#msg{color:#a33;white-space:pre-wrap}
+.total{font-size:23px;font-weight:bold}
+.line{border-bottom:1px solid #eee;padding:10px 0}
+[hidden]{display:none!important}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.cal button{padding:9px 0;margin:0;min-width:0}
+.cal .empty{background:#eee;color:#555}
+</style>
+</head>
+<body>
+<header>
+<h1>Mi obrador</h1>
+<div>PUESTO 85 · Gestión de tartas</div>
+</header>
+<main>
+<p id="msg" role="alert"></p>
+<section id="login">
+<h2>Bienvenida</h2>
+<form id="auth">
+<label>Correo electrónico<input id="email" type="email" required></label>
+<label>Contraseña<input id="password" type="password" required></label>
+<button>Entrar</button>
+</form>
+</section>
+<div id="app" hidden>
+<button id="logout" class="secondary">Cerrar sesión</button>
+<nav id="nav"></nav>
+<button id="config" class="secondary">⚙️ Configuración</button>
+<section id="view"></section>
+</div>
+</main>
 <script>
-guesses.ingredientes=['nombre','unidad','coste_unidad'];
-guesses.clientes=['nombre','telefono','notas'];
-guesses.pedidos=['cliente_id','fecha_entrega','hora_entrega','estado','observaciones'];
+const db=supabase.createClient(
+'https://qabdowlcbxthzpsjkmfj.supabase.co',
+'sb_publishable_Y7Yp3hEe2xx8hoeW4kLBvw_Qi6eA3c9'
+);
+const $=id=>document.getElementById(id);
+const money=n=>Number(n||0).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const states=['Pendiente','En preparación','Preparado','Entregado','Cancelado'];
+const methods=['Efectivo','Bizum','Tarjeta','Transferencia','Otro'];
+const names={clientes:'Clientes',productos:'Tartas',ingredientes:'Ingredientes',recetas:'Recetas',gastos:'Gastos',pagos:'Pagos',detalles_pedido:'Líneas de pedido'};
+const schema={
+clientes:['nombre','telefono','notas'],
+productos:['nombre','tamano','precio','activo'],
+ingredientes:['nombre','unidad','coste_unidad'],
+recetas:['producto_id','ingrediente_id','cantidad'],
+gastos:['concepto','importe','fecha'],
+pagos:['pedido_id','importe','fecha','metodo'],
+detalles_pedido:['pedido_id','producto_id','cantidad','precio_unitario'],
+pedidos:['cliente_id','fecha_entrega','hora_entrega','estado','observaciones']
+};
+const labels={
+cliente_id:'Cliente',producto_id:'Tarta',ingrediente_id:'Ingrediente',pedido_id:'Pedido',
+tamano:'Tamaño',coste_unidad:'Coste por unidad',precio_unitario:'Precio unitario',
+fecha_entrega:'Fecha de entrega',hora_entrega:'Hora de entrega',metodo:'Método de pago',telefono:'Teléfono'
+};
+let D={};
+let page='Mis pedidos';
+let month=new Date();
+function el(tag,text,parent){
+let e=document.createElement(tag);
+e.textContent=text;
+if(parent)parent.append(e);
+return e;
+}
+function btn(text,parent,fn,cls=''){
+let b=el('button',text,parent);
+b.type='button';b.className=cls;
+b.onclick=async()=>{
+try{await fn()}catch(e){error(e)}
+};
+return b;
+}
+function error(e){$('msg').textContent=e.message||String(e)}
+function title(t){
+$('msg').textContent='';
+let v=$('view');v.replaceChildren();el('h2',t,v);return v;
+}
+async function query(q){
+let {data,error}=await q;
+if(error)throw error;
+return data;
+}
+async function refresh(){
+let tables=['clientes','productos','pedidos','detalles_pedido','ingredientes','recetas','pagos','gastos'];
+let rows=await Promise.all(tables.map(t=>query(db.from(t).select('*'))));
+tables.forEach((t,i)=>D[t]=rows[i]);
+}
+const find=(t,id)=>(D[t]||[]).find(x=>x.id===id)||{};
+const client=id=>find('clientes',id).nombre||'Sin nombre';
+const product=id=>{
+let p=find('productos',id);
+return (p.nombre||'Tarta')+' · '+(p.tamano||'');
+};
+const details=id=>D.detalles_pedido.filter(x=>x.pedido_id===id);
+const total=id=>details(id).reduce((s,x)=>s+Number(x.cantidad)*Number(x.precio_unitario),0);
+const paid=id=>D.pagos.filter(x=>x.pedido_id===id).reduce((s,x)=>s+Number(x.importe),0);
+function field(parent,label,type='text',value='',options=[]){
+let l=el('label',label,parent);
+let x;
+if(type==='select'){
+x=el('select','',l);
+let o=el('option','Seleccionar',x);o.value='';
+for(let a of options){
+let o=el('option',Array.isArray(a)?a[1]:a,x);
+o.value=Array.isArray(a)?a[0]:a;
+}
+}else{
+x=el('input','',l);x.type=type;
+if(type==='number'){x.step='any';x.min='0'}
+}
+x.value=value??'';
+return x;
+}
+function orderOptions(){
+return D.pedidos.map(p=>[p.id,client(p.cliente_id)+' · '+p.fecha_entrega]);
+}
+function options(k){
+if(k==='cliente_id')return D.clientes.map(x=>[x.id,x.nombre]);
+if(k==='producto_id')return D.productos.map(x=>[x.id,product(x.id)]);
+if(k==='ingrediente_id')return D.ingredientes.map(x=>[x.id,x.nombre]);
+if(k==='pedido_id')return orderOptions();
+if(k==='estado')return states;
+if(k==='metodo')return methods;
+if(k==='unidad')return ['g','kg','ml','l','unidad','tarrina','paquete','1'];
+if(k==='activo')return [['true','Sí'],['false','No']];
+return null;
+}
+async function edit(t,row=null,back=null){
+await refresh();
+let v=title((row?'Editar ':'Añadir ')+(names[t]||'pedido'));
+let f=el('form','',v),fields={};
+for(let k of schema[t]){
+let opts=options(k);
+let type=opts?'select':k.includes('fecha')?'date':k.includes('hora')?'time':/precio|cantidad|importe|coste/.test(k)?'number':'text';
+let val=row?.[k]??(k==='fecha'?today():k==='estado'?'Pendiente':k==='activo'?'true':'');
+if(opts&&val!==''&&!opts.some(a=>String(Array.isArray(a)?a[0]:a)===String(val)))opts.push(String(val));
+fields[k]=field(f,labels[k]||k.replaceAll('_',' '),type,String(val),opts||[]);
+}
+if(t==='detalles_pedido'){
+fields.producto_id.onchange=()=>{
+fields.precio_unitario.value=find('productos',fields.producto_id.value).precio??'';
+};
+}
+let save=el('button','Guardar',f);
+save.type='submit';
+f.onsubmit=async e=>{
+e.preventDefault();save.disabled=true;
+try{
+let payload={};
+for(let [k,x] of Object.entries(fields)){
+if(x.value!=='')payload[k]=k==='activo'?x.value==='true':x.type==='number'?Number(x.value):x.value;
+}
+await query(row?db.from(t).update(payload).eq('id',row.id):db.from(t).insert(payload));
+await (back?back():list(t));
+}catch(e){error(e)}finally{save.disabled=false}
+};
+btn('Volver',v,back||(()=>list(t)),'secondary');
+if(row&&t!=='pedidos'){
+btn('Eliminar',v,async()=>{
+if(!confirm('¿Eliminar este registro?'))return;
+await query(db.from(t).delete().eq('id',row.id));
+await (back?back():list(t));
+},'danger');
+}
+}
+async function list(t){
+await refresh();
+let v=title(names[t]||t);
+btn('Añadir',v,()=>edit(t));
+for(let r of D[t]){
+let a=el('article','',v);
+for(let [k,val] of Object.entries(r)){
+if(val===null||k==='id'||k==='creado_en')continue;
+let text=val;
+if(k==='cliente_id')text=client(val);
+if(k==='producto_id')text=product(val);
+if(k==='ingrediente_id')text=find('ingredientes',val).nombre;
+if(k==='pedido_id'){
+let p=find('pedidos',val);
+text=client(p.cliente_id)+' · '+p.fecha_entrega;
+}
+if(/precio|importe|coste/.test(k))text=money(val);
+el('div',(labels[k]||k.replaceAll('_',' '))+': '+text,a);
+}
+btn('Editar',a,()=>edit(t,r));
+}
+if(!D[t].length)el('p','Todavía no hay registros.',v);
+btn('Configuración',v,config,'secondary');
+}
+async function newOrder(){
+await refresh();
+let v=title('Nuevo pedido');
+let f=el('form','',v);
+let c=field(f,'Cliente','select','',[...D.clientes.map(x=>[x.id,x.nombre]),['new','Nuevo cliente']]);
+let n=field(f,'Nombre del nuevo cliente');
+n.parentElement.hidden=true;
+c.onchange=()=>n.parentElement.hidden=c.value!=='new';
+let date=field(f,'Fecha de entrega','date',today());
+let time=field(f,'Hora de entrega','time');
+let lines=el('div','',f);
+let items=[];
+let sum=el('p','Total: 0 €',f);
+sum.className='total';
+function calculate(){
+let t=items.reduce((s,x)=>s+Number(x.q.value)*Number(x.price.value),0);
+sum.textContent='Total: '+money(t);return t;
+}
+function addLine(){
+let a=el('article','',lines);
+let p=field(a,'Tarta','select','',D.productos.filter(x=>x.activo!==false).map(x=>[x.id,product(x.id)]));
+let q=field(a,'Cantidad','number',1);
+q.min=1;q.step=1;
+let price=field(a,'Precio unitario','number');
+let item={p,q,price};items.push(item);
+p.onchange=()=>{price.value=find('productos',p.value).precio??'';calculate()};
+q.oninput=price.oninput=calculate;
+btn('Quitar tarta',a,()=>{items=items.filter(x=>x!==item);a.remove();calculate()},'secondary');
+}
+addLine();
+btn('+ Añadir otra tarta',f,addLine);
+let advance=field(f,'Adelanto (€)','number',0);
+let method=field(f,'Método de pago','select','',methods);
+let notes=field(f,'Observaciones');
+let save=el('button','Guardar pedido',f);
+save.type='submit';
+f.onsubmit=async e=>{
+e.preventDefault();
+let order=null,newClient=null;
+save.disabled=true;
+try{
+if(!c.value||!date.value||!items.length)throw Error('Completa cliente, fecha y tartas.');
+if(items.some(x=>!x.p.value||!Number.isInteger(Number(x.q.value))||Number(x.q.value)<1||x.price.value===''||Number(x.price.value)<0))throw Error('Revisa las tartas, cantidades y precios.');
+if(Number(advance.value)<0||Number(advance.value)>calculate())throw Error('Revisa el adelanto.');
+if(Number(advance.value)>0&&!method.value)throw Error('Selecciona el método de pago.');
+let cid=c.value;
+if(cid==='new'){
+if(!n.value.trim())throw Error('Escribe el nombre del cliente.');
+newClient=await query(db.from('clientes').insert({nombre:n.value.trim()}).select().single());
+cid=newClient.id;
+}
+order=await query(db.from('pedidos').insert({
+cliente_id:cid,fecha_entrega:date.value,hora_entrega:time.value||null,
+estado:'Pendiente',observaciones:notes.value
+}).select().single());
+await query(db.from('detalles_pedido').insert(items.map(x=>({
+pedido_id:order.id,producto_id:x.p.value,cantidad:Number(x.q.value),precio_unitario:Number(x.price.value)
+}))));
+if(Number(advance.value)>0)await query(db.from('pagos').insert({
+pedido_id:order.id,importe:Number(advance.value),fecha:today(),metodo:method.value
+}));
+await orders();
+}catch(e){
+if(order){
+try{await query(db.from('pedidos').delete().eq('id',order.id))}
+catch(clean){error('Pedido posiblemente incompleto. Revisa Mis pedidos antes de repetir. '+clean.message);return}
+}
+error(e);
+}finally{save.disabled=false}
+};
+}
+async function orders(day=null){
+await refresh();
+let v=title(day?'Entregas · '+day:'Mis pedidos');
+btn('+ Nuevo pedido',v,newOrder);
+let filter=field(v,'Filtrar estado','select','Todos',['Todos',...states]);
+let box=el('div','',v);
+function render(){
+box.replaceChildren();
+let rows=D.pedidos.filter(p=>(!day||p.fecha_entrega===day)&&(filter.value==='Todos'||p.estado===filter.value)).sort((a,b)=>a.fecha_entrega.localeCompare(b.fecha_entrega));
+for(let p of rows){
+let a=el('article','',box);
+el('h3',client(p.cliente_id),a);
+el('p',p.fecha_entrega+' · '+(p.hora_entrega||'')+' · '+p.estado,a);
+for(let d of details(p.id))el('div',d.cantidad+' × '+product(d.producto_id),a);
+el('p','Total: '+money(total(p.id))+' · Cobrado: '+money(paid(p.id)),a);
+el('p','Pendiente: '+money(total(p.id)-paid(p.id)),a);
+let st=field(a,'Estado','select',p.estado,states);
+st.onchange=async()=>{
+try{await query(db.from('pedidos').update({estado:st.value}).eq('id',p.id));await orders(day)}catch(e){error(e)}
+};
+btn('Editar pedido',a,()=>edit('pedidos',p,()=>orders(day)));
+btn('Ver tartas y pagos',a,()=>orderDetail(p.id));
+}
+if(!rows.length)el('p','No hay pedidos.',box);
+}
+filter.onchange=render;render();
+}
+async function orderDetail(id){
+await refresh();
+let p=find('pedidos',id),v=title(client(p.cliente_id));
+for(let d of details(id)){
+let a=el('article',d.cantidad+' × '+product(d.producto_id)+' · '+money(d.precio_unitario),v);
+btn('Editar',a,()=>edit('detalles_pedido',d,()=>orderDetail(id)));
+}
+btn('Añadir tarta',v,()=>edit('detalles_pedido',{pedido_id:id,cantidad:1},()=>orderDetail(id)));
+el('h3','Pagos',v);
+for(let p of D.pagos.filter(x=>x.pedido_id===id)){
+let a=el('article',money(p.importe)+' · '+p.metodo,v);
+btn('Editar',a,()=>edit('pagos',p,()=>orderDetail(id)));
+}
+btn('Registrar pago',v,()=>edit('pagos',null,()=>orderDetail(id)));
+el('p','Total: '+money(total(id)),v);
+el('p','Pendiente: '+money(total(id)-paid(id)),v);
+btn('Volver',v,orders,'secondary');
+}
+async function calendar(){
+await refresh();
+let v=title('Calendario');
+let y=month.getFullYear(),m=month.getMonth();
+el('h3',month.toLocaleDateString('es-ES',{month:'long',year:'numeric'}),v);
+btn('‹ Anterior',v,()=>{month=new Date(y,m-1,1);calendar()});
+btn('Siguiente ›',v,()=>{month=new Date(y,m+1,1);calendar()});
+let grid=el('div','',v);grid.className='cal';
+for(let d of ['L','M','X','J','V','S','D'])el('small',d,grid);
+for(let i=0;i<(new Date(y,m,1).getDay()+6)%7;i++)el('span','',grid);
+for(let d=1;d<=new Date(y,m+1,0).getDate();d++){
+let date=y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+let count=D.pedidos.filter(p=>p.fecha_entrega===date&&p.estado!=='Cancelado').length;
+btn(d+(count?' · '+count:''),grid,()=>orders(date),count?'':'empty');
+}
+el('p','Pulsa un día para consultar sus entregas.',v);
+}
+function needed(){
+let ids=new Set(D.pedidos.filter(p=>['Pendiente','En preparación'].includes(p.estado)).map(p=>p.id));
+let counts={};
+for(let d of D.detalles_pedido.filter(x=>ids.has(x.pedido_id)))counts[d.producto_id]=(counts[d.producto_id]||0)+Number(d.cantidad);
+return counts;
+}
+async function production(){
+await refresh();
+let v=title('Producción'),counts=needed();
+for(let p of D.productos){
+let a=el('article','',v);
+el('h3',product(p.id),a);
+el('div',(counts[p.id]||0)+' tartas por preparar',a);
+}
+el('p','Incluye pedidos pendientes y en preparación.',v);
+}
+async function shopping(){
+await refresh();
+let v=title('Lista de la compra'),counts=needed();
+for(let id of Object.keys(counts)){
+if(!D.recetas.some(r=>r.producto_id===id))el('p','⚠️ Falta receta: '+product(id),v);
+}
+let cost=0,unknown=false;
+for(let i of D.ingredientes){
+let q=D.recetas.filter(r=>r.ingrediente_id===i.id).reduce((s,r)=>s+Number(r.cantidad)*(counts[r.producto_id]||0),0);
+if(!q)continue;
+let a=el('article','',v);
+let check=el('input','',a);check.type='checkbox';check.style.width='auto';
+el('span',i.nombre+' · '+Number(q.toFixed(3))+' '+(i.unidad==='1'?'unidades':i.unidad),a);
+if(i.coste_unidad==null)unknown=true;
+else cost+=q*Number(i.coste_unidad);
+}
+el('p','Coste estimado registrado: '+money(cost),v);
+el('small','No descuenta existencias. Revisa que todas las recetas estén completas y que las unidades coincidan.',v);
+if(unknown)el('p','Hay ingredientes sin precio.',v);
+}
+async function accounts(){
+await refresh();
+let v=title('Mis cuentas');
+let m=field(v,'Mes','month',today().slice(0,7));
+let box=el('div','',v);
+function render(){
+box.replaceChildren();
+let ps=D.pagos.filter(x=>x.fecha.startsWith(m.value));
+let gs=D.gastos.filter(x=>x.fecha.startsWith(m.value));
+let os=D.pedidos.filter(x=>x.fecha_entrega.startsWith(m.value)&&x.estado!=='Cancelado');
+let income=ps.reduce((s,x)=>s+Number(x.importe),0);
+let expense=gs.reduce((s,x)=>s+Number(x.importe),0);
+for(let [label,value] of [
+['Importe de pedidos',os.reduce((s,x)=>s+total(x.id),0)],
+['Cobros recibidos',income],
+['Gastos registrados',expense],
+['Saldo de caja',income-expense],
+['Pendiente de cobro de pedidos del mes',os.reduce((s,x)=>s+Math.max(0,total(x.id)-paid(x.id)),0)]
+]){
+let a=el('article','',box);
+el('div',label,a);el('h3',money(value),a);
+}
+el('small','El saldo de caja no equivale al beneficio neto contable.',box);
+}
+m.onchange=render;render();
+btn('Registrar gasto',v,()=>edit('gastos',null,accounts));
+btn('Registrar pago',v,()=>edit('pagos',null,accounts));
+btn('Ver gastos',v,()=>list('gastos'));
+btn('Ver pagos',v,()=>list('pagos'));
+}
+function config(){
+let v=title('Configuración');
+for(let t of ['clientes','productos','ingredientes','recetas'])btn(names[t],v,()=>list(t));
+el('p','Gestiona tus tartas, precios, ingredientes y cantidades por receta.',v);
+}
+const menu=[
+['📝','Nuevo pedido',newOrder],
+['📋','Mis pedidos',orders],
+['📅','Calendario',calendar],
+['👩‍🍳','Producción',production],
+['🛒','Lista de la compra',shopping],
+['💶','Mis cuentas',accounts]
+];
+for(let [icon,name,fn] of menu){
+let b=btn('', $('nav'),()=>fn());
+el('span',icon,b);el('div',name,b);
+}
+$('config').onclick=config;
+$('auth').onsubmit=async e=>{
+e.preventDefault();
+$('msg').textContent='';
+let {error:e2}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});
+$('password').value='';
+if(e2)error(e2);
+};
+$('logout').onclick=()=>db.auth.signOut();
+db.auth.onAuthStateChange((event,session)=>{
+setTimeout(async()=>{
+$('login').hidden=!!session;
+$('app').hidden=!session;
+if(!session){D={};$('view').replaceChildren();return}
+if(event==='INITIAL_SESSION'||event==='SIGNED_IN'){
+try{await orders()}catch(e){error(e)}
+}
+},0);
+});
 </script>
+</body>
+</html>
