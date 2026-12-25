@@ -451,6 +451,17 @@ try{await orders()}catch(e){error(e)}
 }
 },0);
 });
+const editarOriginal = edit;
+edit = async function(t,row=null,back=null){
+await editarOriginal(t,row,back);
+if(t==='pedidos' && row?.id){
+btn('Eliminar pedido',$('view'),async()=>{
+if(!confirm('¿Eliminar definitivamente este pedido, sus tartas y sus pagos?'))return;
+await query(db.from('pedidos').delete().eq('id',row.id).select('id').single());
+await (back?back():orders());
+},'danger');
+}
+};
 </script>
 </body>
 </html>
