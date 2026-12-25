@@ -70,8 +70,8 @@ const states=['Pendiente','En preparación','Preparado','Entregado','Cancelado']
 const methods=['Efectivo','Bizum','Tarjeta','Transferencia','Otro'];
 const names={clientes:'Clientes',productos:'Tartas',ingredientes:'Ingredientes',recetas:'Recetas',gastos:'Gastos',pagos:'Pagos',detalles_pedido:'Líneas de pedido'};
 const schema={
-clientes:['nombre','telefono','notas'],
-productos:['nombre','tamano','precio','activo'],
+clientes:['nombre','tipo_cliente','telefono','notas'],
+productos:['nombre','tamano','raciones','precio','precio_restaurante','activo'],
 ingredientes:['nombre','unidad','coste_unidad'],
 recetas:['producto_id','ingrediente_id','cantidad'],
 gastos:['concepto','importe','fecha'],
@@ -81,7 +81,7 @@ pedidos:['cliente_id','fecha_entrega','hora_entrega','estado','observaciones']
 };
 const labels={
 cliente_id:'Cliente',producto_id:'Tarta',ingrediente_id:'Ingrediente',pedido_id:'Pedido',
-tamano:'Tamaño',coste_unidad:'Coste por unidad',precio_unitario:'Precio unitario',
+tipo_cliente:'Tipo de cliente',precio:'Precio particular',precio_restaurante:'Precio restaurante',raciones:'Raciones',tamano:'Tamaño',coste_unidad:'Coste por unidad',precio_unitario:'Precio unitario',
 fecha_entrega:'Fecha de entrega',hora_entrega:'Hora de entrega',metodo:'Método de pago',telefono:'Teléfono'
 };
 let D={};
@@ -122,6 +122,7 @@ const product=id=>{
 let p=find('productos',id);
 return (p.nombre||'Tarta')+' · '+(p.tamano||'');
 };
+function tariff(pid,type){let p=find('productos',pid);return (type==='Restaurante'?p.precio_restaurante:type==='Particular'?p.precio:null)??'';}
 const details=id=>D.detalles_pedido.filter(x=>x.pedido_id===id);
 const total=id=>details(id).reduce((s,x)=>s+Number(x.cantidad)*Number(x.precio_unitario),0);
 const paid=id=>D.pagos.filter(x=>x.pedido_id===id).reduce((s,x)=>s+Number(x.importe),0);
@@ -150,6 +151,7 @@ if(k==='cliente_id')return D.clientes.map(x=>[x.id,x.nombre]);
 if(k==='producto_id')return D.productos.map(x=>[x.id,product(x.id)]);
 if(k==='ingrediente_id')return D.ingredientes.map(x=>[x.id,x.nombre]);
 if(k==='pedido_id')return orderOptions();
+if(k==='tipo_cliente')return ['Particular','Restaurante'];
 if(k==='estado')return states;
 if(k==='metodo')return methods;
 if(k==='unidad')return ['g','kg','ml','l','unidad','tarrina','paquete','1'];
@@ -162,16 +164,18 @@ let v=title((row?'Editar ':'Añadir ')+(names[t]||'pedido'));
 let f=el('form','',v),fields={};
 for(let k of schema[t]){
 let opts=options(k);
-let type=opts?'select':k.includes('fecha')?'date':k.includes('hora')?'time':/precio|cantidad|importe|coste/.test(k)?'number':'text';
+let type=opts?'select':k.includes('fecha')?'date':k.includes('hora')?'time':/precio|cantidad|importe|coste|raciones/.test(k)?'number':'text';
 let val=row?.[k]??(k==='fecha'?today():k==='estado'?'Pendiente':k==='activo'?'true':'');
 if(opts&&val!==''&&!opts.some(a=>String(Array.isArray(a)?a[0]:a)===String(val)))opts.push(String(val));
 fields[k]=field(f,labels[k]||k.replaceAll('_',' '),type,String(val),opts||[]);
 }
 if(t==='detalles_pedido'){
-fields.producto_id.onchange=()=>{
-fields.precio_unitario.value=find('productos',fields.producto_id.value).precio??'';
-};
+const updatePrice=()=>{let p=find('pedidos',fields.pedido_id.value);fields.precio_unitario.value=tariff(fields.producto_id.value,find('clientes',p.cliente_id).tipo_cliente);};
+fields.producto_id.onchange=fields.pedido_id.onchange=updatePrice;
+fields.precio_unitario.required=true;
 }
+if(t==='clientes')fields.tipo_cliente.required=true;
+if(t==='productos'){for(let k of ['nombre','tamano','precio','precio_restaurante','raciones'])fields[k].required=true;fields.raciones.min=1;fields.raciones.step=1;}
 let save=el('button','Guardar',f);
 save.type='submit';
 f.onsubmit=async e=>{
@@ -181,12 +185,12 @@ let payload={};
 for(let [k,x] of Object.entries(fields)){
 if(x.value!=='')payload[k]=k==='activo'?x.value==='true':x.type==='number'?Number(x.value):x.value;
 }
-await query(row?db.from(t).update(payload).eq('id',row.id):db.from(t).insert(payload));
+await query(row?.id?db.from(t).update(payload).eq('id',row.id):db.from(t).insert(payload));
 await (back?back():list(t));
 }catch(e){error(e)}finally{save.disabled=false}
 };
 btn('Volver',v,back||(()=>list(t)),'secondary');
-if(row&&t!=='pedidos'){
+if(row?.id&&t!=='pedidos'){
 btn('Eliminar',v,async()=>{
 if(!confirm('¿Eliminar este registro?'))return;
 await query(db.from(t).delete().eq('id',row.id));
@@ -225,7 +229,12 @@ let f=el('form','',v);
 let c=field(f,'Cliente','select','',[...D.clientes.map(x=>[x.id,x.nombre]),['new','Nuevo cliente']]);
 let n=field(f,'Nombre del nuevo cliente');
 n.parentElement.hidden=true;
-c.onchange=()=>n.parentElement.hidden=c.value!=='new';
+let kind=field(f,'Tipo de cliente','select','',['Particular','Restaurante']);
+kind.required=true;
+kind.parentElement.hidden=true;
+c.onchange=()=>{n.parentElement.hidden=c.value!=='new';let type=find('clientes',c.value).tipo_cliente;kind.value=type||'';kind.parentElement.hidden=!c.value;kind.disabled=!!type;reprice();};
+kind.onchange=()=>reprice();
+el('small','Puedes modificar el precio unitario. Si cambias de cliente o tipo, se recalculan las tarifas.',f);
 let date=field(f,'Fecha de entrega','date',today());
 let time=field(f,'Hora de entrega','time');
 let lines=el('div','',f);
@@ -236,6 +245,7 @@ function calculate(){
 let t=items.reduce((s,x)=>s+Number(x.q.value)*Number(x.price.value),0);
 sum.textContent='Total: '+money(t);return t;
 }
+function reprice(){for(let x of items)x.price.value=tariff(x.p.value,kind.value);calculate();}
 function addLine(){
 let a=el('article','',lines);
 let p=field(a,'Tarta','select','',D.productos.filter(x=>x.activo!==false).map(x=>[x.id,product(x.id)]));
@@ -243,7 +253,7 @@ let q=field(a,'Cantidad','number',1);
 q.min=1;q.step=1;
 let price=field(a,'Precio unitario','number');
 let item={p,q,price};items.push(item);
-p.onchange=()=>{price.value=find('productos',p.value).precio??'';calculate()};
+p.onchange=()=>{price.value=tariff(p.value,kind.value);calculate()};
 q.oninput=price.oninput=calculate;
 btn('Quitar tarta',a,()=>{items=items.filter(x=>x!==item);a.remove();calculate()},'secondary');
 }
@@ -259,16 +269,16 @@ e.preventDefault();
 let order=null,newClient=null;
 save.disabled=true;
 try{
-if(!c.value||!date.value||!items.length)throw Error('Completa cliente, fecha y tartas.');
+if(!c.value||!kind.value||!date.value||!items.length)throw Error('Completa cliente, fecha y tartas.');
 if(items.some(x=>!x.p.value||!Number.isInteger(Number(x.q.value))||Number(x.q.value)<1||x.price.value===''||Number(x.price.value)<0))throw Error('Revisa las tartas, cantidades y precios.');
 if(Number(advance.value)<0||Number(advance.value)>calculate())throw Error('Revisa el adelanto.');
 if(Number(advance.value)>0&&!method.value)throw Error('Selecciona el método de pago.');
 let cid=c.value;
 if(cid==='new'){
 if(!n.value.trim())throw Error('Escribe el nombre del cliente.');
-newClient=await query(db.from('clientes').insert({nombre:n.value.trim()}).select().single());
+newClient=await query(db.from('clientes').insert({nombre:n.value.trim(),tipo_cliente:kind.value}).select().single());
 cid=newClient.id;
-}
+}else if(!find('clientes',cid).tipo_cliente){await query(db.from('clientes').update({tipo_cliente:kind.value}).eq('id',cid));}
 order=await query(db.from('pedidos').insert({
 cliente_id:cid,fecha_entrega:date.value,hora_entrega:time.value||null,
 estado:'Pendiente',observaciones:notes.value
@@ -279,7 +289,8 @@ pedido_id:order.id,producto_id:x.p.value,cantidad:Number(x.q.value),precio_unita
 if(Number(advance.value)>0)await query(db.from('pagos').insert({
 pedido_id:order.id,importe:Number(advance.value),fecha:today(),metodo:method.value
 }));
-await orders();
+let savedId=order.id;order=null;
+try{await orders()}catch(e){error('Pedido guardado. No se pudo actualizar la pantalla. Revisa Mis pedidos.');}
 }catch(e){
 if(order){
 try{await query(db.from('pedidos').delete().eq('id',order.id))}
@@ -329,7 +340,7 @@ for(let p of D.pagos.filter(x=>x.pedido_id===id)){
 let a=el('article',money(p.importe)+' · '+p.metodo,v);
 btn('Editar',a,()=>edit('pagos',p,()=>orderDetail(id)));
 }
-btn('Registrar pago',v,()=>edit('pagos',null,()=>orderDetail(id)));
+btn('Registrar pago',v,()=>edit('pagos',{pedido_id:id},()=>orderDetail(id)));
 el('p','Total: '+money(total(id)),v);
 el('p','Pendiente: '+money(total(id)-paid(id)),v);
 btn('Volver',v,orders,'secondary');
