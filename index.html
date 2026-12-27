@@ -50,6 +50,8 @@ nav button.active{background:#294838;color:white;border-color:#294838}
 .dash-actions{display:flex;flex-wrap:wrap;gap:4px}.dash-row{border-bottom:1px solid #e1ddd3;padding:10px 0}.dash-row:last-child{border:0}
 #logout,#config{font-size:13px;padding:9px 12px}
 @media(min-width:650px){nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
+#print-albaran table{width:100%;border-collapse:collapse;font-size:13px}#print-albaran td,#print-albaran th{border-bottom:1px solid #ccc;padding:8px 3px;text-align:left;overflow-wrap:anywhere}#print-albaran td:not(:first-child){white-space:nowrap}
+@media print{body:has(#print-albaran) *{visibility:hidden}body:has(#print-albaran) #print-albaran,body:has(#print-albaran) #print-albaran *{visibility:visible}body:has(#print-albaran) #print-albaran{position:absolute;left:0;top:0;width:100%;color:#000;background:white}body:has(#print-albaran) #print-albaran tr{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -82,6 +84,8 @@ const db=supabase.createClient(
 const $=id=>document.getElementById(id);
 const money=n=>Number(n||0).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const fechaES=d=>d?String(d).slice(0,10).split('-').reverse().join('/'):'Sin fecha';
+const horaES=h=>h?String(h).slice(0,5):'Sin hora fijada';
 const states=['Pendiente','En preparación','Preparado','Entregado','Cancelado'];
 const methods=['Efectivo','Bizum','Tarjeta','Transferencia','Otro'];
 const names={clientes:'Clientes',productos:'Tartas',ingredientes:'Ingredientes',recetas:'Recetas',gastos:'Gastos',pagos:'Pagos',detalles_pedido:'Líneas de pedido'};
@@ -160,7 +164,7 @@ x.value=value??'';
 return x;
 }
 function orderOptions(){
-return D.pedidos.map(p=>[p.id,client(p.cliente_id)+' · '+p.fecha_entrega]);
+return D.pedidos.map(p=>[p.id,client(p.cliente_id)+' · '+fechaES(p.fecha_entrega)]);
 }
 function options(k){
 if(k==='cliente_id')return D.clientes.map(x=>[x.id,x.nombre]);
@@ -228,8 +232,10 @@ if(k==='producto_id')text=product(val);
 if(k==='ingrediente_id')text=find('ingredientes',val).nombre;
 if(k==='pedido_id'){
 let p=find('pedidos',val);
-text=client(p.cliente_id)+' · '+p.fecha_entrega;
+text=client(p.cliente_id)+' · '+fechaES(p.fecha_entrega);
 }
+if(k==='fecha'||k==='fecha_entrega')text=fechaES(val);
+if(k==='hora_entrega')text=horaES(val);
 if(/precio|importe|coste/.test(k))text=money(val);
 el('div',(labels[k]||k.replaceAll('_',' '))+': '+text,a);
 }
@@ -318,7 +324,7 @@ error(e);
 }
 async function orders(day=null){
 await refresh();
-let v=title(day?'Entregas · '+day:'Mis pedidos');
+let v=title(day?'Entregas · '+fechaES(day):'Mis pedidos');
 btn('+ Nuevo pedido',v,newOrder);
 let filter=field(v,'Filtrar estado','select','Todos',['Todos',...states]);
 let box=el('div','',v);
@@ -328,7 +334,7 @@ let rows=D.pedidos.filter(p=>(!day||p.fecha_entrega===day)&&(filter.value==='Tod
 for(let p of rows){
 let a=el('article','',box);
 el('h3',client(p.cliente_id),a);
-el('p',p.fecha_entrega+' · '+(p.hora_entrega||'')+' · '+p.estado,a);
+el('p',fechaES(p.fecha_entrega)+' · '+horaES(p.hora_entrega)+' · '+p.estado,a);
 for(let d of details(p.id))el('div',d.cantidad+' × '+product(d.producto_id),a);
 el('p','Total: '+money(total(p.id))+' · Cobrado: '+money(paid(p.id)),a);
 el('p','Pendiente: '+money(total(p.id)-paid(p.id)),a);
@@ -346,6 +352,11 @@ filter.onchange=render;render();
 async function orderDetail(id){
 await refresh();
 let p=find('pedidos',id),v=title(client(p.cliente_id));
+el('p','Entrega: '+fechaES(p.fecha_entrega)+' · '+horaES(p.hora_entrega),v);
+el('p','Estado: '+p.estado,v);
+if(p.observaciones)el('p','Observaciones: '+p.observaciones,v);
+btn('Editar pedido',v,()=>edit('pedidos',p,()=>orderDetail(id)),'secondary');
+if(find('clientes',p.cliente_id).tipo_cliente==='Restaurante'&&p.estado!=='Cancelado')btn('Generar / ver albarán',v,()=>albaran(id));
 for(let d of details(id)){
 let a=el('article',d.cantidad+' × '+product(d.producto_id)+' · '+money(d.precio_unitario),v);
 btn('Editar',a,()=>edit('detalles_pedido',d,()=>orderDetail(id)));
@@ -353,13 +364,25 @@ btn('Editar',a,()=>edit('detalles_pedido',d,()=>orderDetail(id)));
 btn('Añadir tarta',v,()=>edit('detalles_pedido',{pedido_id:id,cantidad:1},()=>orderDetail(id)));
 el('h3','Pagos',v);
 for(let p of D.pagos.filter(x=>x.pedido_id===id)){
-let a=el('article',money(p.importe)+' · '+p.metodo,v);
+let a=el('article',money(p.importe)+' · '+p.metodo+' · '+fechaES(p.fecha),v);
 btn('Editar',a,()=>edit('pagos',p,()=>orderDetail(id)));
 }
 btn('Registrar pago',v,()=>edit('pagos',{pedido_id:id},()=>orderDetail(id)));
 el('p','Total: '+money(total(id)),v);
 el('p','Pendiente: '+money(total(id)-paid(id)),v);
 btn('Volver',v,orders,'secondary');
+}
+async function albaran(id){
+if(!confirm('Se asignará un número al albarán si aún no existe. Comprueba que el pedido es definitivo. Las reimpresiones conservarán los datos originales. ¿Continuar?'))return;
+let d=await query(db.rpc('generar_albaran',{p_id:id}));
+let v=title('Albarán'), a=el('div','',v);a.id='print-albaran';
+let img=el('img','',a);img.src='/file_00000000b7d491f4bba2fa447cb4555c.png';img.alt='Logo';img.style.width='110px';
+el('h2','Las Tartas de Elia',a);el('h3','ALBARÁN Nº '+String(d.numero).padStart(6,'0'),a);
+el('p','Restaurante: '+d.cliente,a);el('p','Entrega: '+fechaES(d.fecha)+' · '+horaES(d.hora),a);
+let table=el('table','',a);let tr=el('tr','',table);for(let h of ['Tarta','Ud.','Precio','Importe'])el('th',h,tr);
+let sum=0;for(let l of d.lineas){let r=el('tr','',table);let amount=Number(l.precio)*Number(l.cantidad);sum+=amount;for(let x of [l.nombre+' · '+l.tamano,l.cantidad,money(l.precio),money(amount)])el('td',String(x),r);}
+el('h3','Total: '+money(sum),a);el('p','Firma de recepción: ______________________',a);el('small','Justificante de entrega. No es una factura.',a);
+btn('Imprimir / guardar PDF',v,()=>window.print());btn('Volver al pedido',v,()=>orderDetail(id),'secondary');
 }
 async function calendar(){
 await refresh();
@@ -458,14 +481,14 @@ let open=D.pedidos.filter(p=>!['Entregado','Cancelado'].includes(p.estado)).sort
 let late=open.filter(p=>p.fecha_entrega<date), due=open.filter(p=>p.fecha_entrega===date), next=open.find(p=>p.fecha_entrega>=date);
 if(late.length){let a=el('div','',v);a.className='dash-alert';el('strong',late.length+' pedido(s) atrasado(s)',a);btn('Revisar pedidos',a,()=>orders(),'secondary');}
 let hero=el('div','',v);hero.className='dash-next';el('small','Próxima entrega',hero);
-if(next){el('h3',client(next.cliente_id),hero);el('div',fmt(next.fecha_entrega)+' · '+(next.hora_entrega?next.hora_entrega.slice(0,5)+' h':'Sin hora fijada'),hero);for(let d of details(next.id))el('div',d.cantidad+' × '+product(d.producto_id),hero);btn('Ver pedido',hero,()=>orderDetail(next.id));}else el('h3','No hay próximas entregas',hero);
+if(next){el('h3',client(next.cliente_id),hero);el('div',fechaES(next.fecha_entrega)+' · '+(next.hora_entrega?next.hora_entrega.slice(0,5)+' h':'Sin hora fijada'),hero);for(let d of details(next.id))el('div',d.cantidad+' × '+product(d.producto_id),hero);btn('Ver pedido',hero,()=>orderDetail(next.id));}else el('h3','No hay próximas entregas',hero);
 let grid=el('div','',v);grid.className='dash-grid';
 let pending=D.pedidos.filter(p=>p.estado!=='Cancelado').reduce((n,p)=>n+Math.max(0,total(p.id)-paid(p.id)),0);
 for(let [label,value,fn] of [['Entregas hoy',due.length,()=>orders(date)],['Tartas por preparar',Object.values(needed()).reduce((a,b)=>a+b,0),production],['Pedidos abiertos',open.length,()=>orders()],['Pendiente de cobrar (total)',money(pending),()=>orders()]]){let a=el('div','',grid);a.className='dash-stat';el('small',label,a);el('strong',String(value),a);btn('Ver',a,fn,'secondary');}
 el('h3','Entregas de hoy',v);
 if(!due.length)el('p','No tienes entregas pendientes para hoy.',v);
 for(let p of due){let a=el('div','',v);a.className='dash-row';el('strong',(p.hora_entrega?p.hora_entrega.slice(0,5)+' · ':'')+client(p.cliente_id),a);el('div',p.estado,a);for(let d of details(p.id))el('div',d.cantidad+' × '+product(d.producto_id),a);btn('Ver pedido',a,()=>orderDetail(p.id),'secondary');}
-if(late.length){el('h3','Entregas atrasadas',v);for(let p of late){let a=el('div','',v);a.className='dash-row';el('strong',fmt(p.fecha_entrega)+' · '+client(p.cliente_id),a);btn('Ver pedido',a,()=>orderDetail(p.id),'secondary');}}
+if(late.length){el('h3','Entregas atrasadas',v);for(let p of late){let a=el('div','',v);a.className='dash-row';el('strong',fechaES(p.fecha_entrega)+' · '+client(p.cliente_id),a);btn('Ver pedido',a,()=>orderDetail(p.id),'secondary');}}
 el('h3','Accesos rápidos',v);let actions=el('div','',v);actions.className='dash-actions';btn('+ Nuevo pedido',actions,newOrder);btn('Lista de la compra',actions,shopping,'secondary');btn('Actualizar',actions,dashboard,'secondary');
 }
 const menu=[
