@@ -96,14 +96,14 @@ const names={clientes:'Clientes',productos:'Tartas',ingredientes:'Ingredientes',
 const schema={
 clientes:['nombre','tipo_cliente','telefono','email','razon_social','nif','domicilio_fiscal','direccion_entrega','notas'],
 productos:['nombre','tamano','raciones','precio','precio_restaurante','activo'],
-ingredientes:['nombre','unidad','coste_unidad'],
+ingredientes:['nombre','categoria','proveedor','cantidad_envase','unidad_compra','precio_compra','fecha_precio'],
 recetas:['producto_id','ingrediente_id','cantidad'],
 gastos:['concepto','importe','fecha'],
 pagos:['pedido_id','importe','fecha','metodo'],
 detalles_pedido:['pedido_id','producto_id','cantidad','precio_unitario'],
 pedidos:['cliente_id','fecha_entrega','hora_entrega','estado','observaciones']
 };
-const labels={razon_social:'Razón social',nif:'NIF/CIF',domicilio_fiscal:'Domicilio fiscal',direccion_entrega:'Dirección de entrega',email:'Correo electrónico',nombre_comercial:'Nombre comercial',
+const labels={nombre:'Nombre',categoria:'Categoría',proveedor:'Proveedor',cantidad_envase:'Cantidad del envase',unidad_compra:'Unidad de compra',precio_compra:'Precio del envase (€)',fecha_precio:'Fecha del precio',unidad:'Unidad de receta',razon_social:'Razón social',nif:'NIF/CIF',domicilio_fiscal:'Domicilio fiscal',direccion_entrega:'Dirección de entrega',email:'Correo electrónico',nombre_comercial:'Nombre comercial',
 cliente_id:'Cliente',producto_id:'Tarta',ingrediente_id:'Ingrediente',pedido_id:'Pedido',
 tipo_cliente:'Tipo de cliente',precio:'Precio particular',precio_restaurante:'Precio restaurante',raciones:'Raciones',tamano:'Tamaño',coste_unidad:'Coste por unidad',precio_unitario:'Precio unitario',
 fecha_entrega:'Fecha de entrega',hora_entrega:'Hora de entrega',metodo:'Método de pago',telefono:'Teléfono'
@@ -173,15 +173,19 @@ return D.pedidos.map(p=>[p.id,client(p.cliente_id)+' · '+fechaES(p.fecha_entreg
 function options(k){
 if(k==='cliente_id')return D.clientes.map(x=>[x.id,x.nombre]);
 if(k==='producto_id')return D.productos.map(x=>[x.id,product(x.id)]);
-if(k==='ingrediente_id')return D.ingredientes.map(x=>[x.id,x.nombre]);
+if(k==='ingrediente_id')return D.ingredientes.map(x=>[x.id,x.nombre+' ('+x.unidad+')']);
 if(k==='pedido_id')return orderOptions();
 if(k==='tipo_cliente')return ['Particular','Restaurante'];
 if(k==='estado')return states;
 if(k==='metodo')return methods;
+if(k==='unidad_compra')return [['g','Gramos (g)'],['kg','Kilogramos (kg)'],['ml','Mililitros (ml)'],['l','Litros (l)'],['ud','Unidades']];
 if(k==='unidad')return ['g','kg','ml','l','unidad','tarrina','paquete','1'];
 if(k==='activo')return [['true','Sí'],['false','No']];
 return null;
 }
+const factor=u=>['kg','l'].includes(u)?1000:1;
+const baseUnit=u=>u==='kg'?'g':u==='l'?'ml':u;
+const ingredientCost=i=>i.precio_compra!=null&&Number(i.cantidad_envase)>0?Number(i.precio_compra)/(Number(i.cantidad_envase)*factor(i.unidad_compra)):i.coste_unidad;
 async function edit(t,row=null,back=null){
 await refresh();
 let v=title((row?'Editar ':'Añadir ')+(names[t]||'pedido'));
@@ -189,10 +193,18 @@ let f=el('form','',v),fields={};
 for(let k of schema[t]){
 let opts=options(k);
 let type=opts?'select':k.includes('fecha')?'date':k.includes('hora')?'time':/precio|cantidad|importe|coste|raciones/.test(k)?'number':'text';
-let val=row?.[k]??(k==='fecha'?today():k==='estado'?'Pendiente':k==='activo'?'true':'');
+let val=row?.[k]??(['fecha','fecha_precio'].includes(k)?today():k==='categoria'?'Ingredientes':k==='estado'?'Pendiente':k==='activo'?'true':'');
 if(opts&&val!==''&&!opts.some(a=>String(Array.isArray(a)?a[0]:a)===String(val)))opts.push(String(val));
 fields[k]=field(f,labels[k]||k.replaceAll('_',' '),type,String(val),opts||[]);
 }
+if(t==='ingredientes'){
+for(let k of ['nombre','cantidad_envase','unidad_compra','precio_compra','fecha_precio'])fields[k].required=true;
+fields.cantidad_envase.min='0.001';
+let preview=el('p','',f);
+const show=()=>{let u=fields.unidad_compra.value,q=Number(fields.cantidad_envase.value),p=Number(fields.precio_compra.value);preview.textContent=u&&q>0&&fields.precio_compra.value!==''?'Coste por '+baseUnit(u)+': '+(p/(q*factor(u))).toFixed(6).replace('.',',')+' €':'';};
+for(let k of ['cantidad_envase','unidad_compra','precio_compra'])fields[k].addEventListener('input',show);show();
+}
+if(t==='recetas'){for(let k of schema[t])fields[k].required=true;fields.cantidad.min='0.001';let hint=el('p','',f);const show=()=>hint.textContent='Introduce la cantidad en '+(find('ingredientes',fields.ingrediente_id.value).unidad||'la unidad del ingrediente');fields.ingrediente_id.onchange=show;show();}
 if(t==='detalles_pedido'){
 const updatePrice=()=>{let p=find('pedidos',fields.pedido_id.value);fields.precio_unitario.value=tariff(fields.producto_id.value,find('clientes',p.cliente_id).tipo_cliente);};
 fields.producto_id.onchange=fields.pedido_id.onchange=updatePrice;
@@ -209,6 +221,10 @@ let payload={};
 for(let [k,x] of Object.entries(fields)){
 if(t==='clientes'&&x.value===''&&['email','razon_social','nif','domicilio_fiscal','direccion_entrega','telefono','notas'].includes(k))payload[k]=null;
 if(x.value!=='')payload[k]=k==='activo'?x.value==='true':x.type==='number'?Number(x.value):x.value;
+}
+if(t==='ingredientes'){
+let u=baseUnit(payload.unidad_compra);if(row?.id&&row.unidad!==u&&D.recetas.some(r=>r.ingrediente_id===row.id))throw Error('No puedes cambiar la unidad de un ingrediente utilizado en recetas.');
+payload.unidad=u;payload.coste_unidad=payload.precio_compra/(payload.cantidad_envase*factor(payload.unidad_compra));payload.proveedor=fields.proveedor.value||null;payload.categoria=fields.categoria.value||'Ingredientes';
 }
 await query(row?.id?db.from(t).update(payload).eq('id',row.id):db.from(t).insert(payload));
 await (back?back():list(t));
@@ -242,9 +258,12 @@ text=client(p.cliente_id)+' · '+fechaES(p.fecha_entrega);
 if(k==='fecha'||k==='fecha_entrega')text=fechaES(val);
 if(k==='hora_entrega')text=horaES(val);
 if(/precio|importe|coste/.test(k))text=money(val);
+if(k==='fecha_precio')text=fechaES(val);
+if(t==='ingredientes'&&k==='coste_unidad')text=Number(ingredientCost(r)).toFixed(6).replace('.',',')+' € / '+r.unidad;
 el('div',(labels[k]||k.replaceAll('_',' '))+': '+text,a);
 }
 btn('Editar',a,()=>edit(t,r));
+if(t==='ingredientes')btn('Historial de precios',a,async()=>{let h=title('Historial · '+r.nombre);let rows=await query(db.from('historial_precios').select('*').eq('ingrediente_id',r.id).order('registrado_en',{ascending:false}));for(let x of rows){let a=el('article','',h);el('div',fechaES(x.fecha)+' · '+money(x.precio_compra),a);el('div',x.cantidad_envase+' '+x.unidad_compra+' · '+(x.proveedor||'Sin proveedor'),a);}if(!rows.length)el('p','Sin historial todavía.',h);btn('Volver',h,()=>list(t),'secondary');},'secondary');
 }
 if(!D[t].length)el('p','Todavía no hay registros.',v);
 btn('Configuración',v,config,'secondary');
@@ -452,17 +471,18 @@ let v=title('Lista de la compra'),counts=needed();
 for(let id of Object.keys(counts)){
 if(!D.recetas.some(r=>r.producto_id===id))el('p','⚠️ Falta receta: '+product(id),v);
 }
-let cost=0,unknown=false;
+let cost=0,buyCost=0,unknown=false;
 for(let i of D.ingredientes){
 let q=D.recetas.filter(r=>r.ingrediente_id===i.id).reduce((s,r)=>s+Number(r.cantidad)*(counts[r.producto_id]||0),0);
 if(!q)continue;
 let a=el('article','',v);
 let check=el('input','',a);check.type='checkbox';check.style.width='auto';
 el('span',i.nombre+' · '+Number(q.toFixed(3))+' '+(i.unidad==='1'?'unidades':i.unidad),a);
-if(i.coste_unidad==null)unknown=true;
-else cost+=q*Number(i.coste_unidad);
+let unitCost=ingredientCost(i);
+if(unitCost==null)unknown=true;else cost+=q*Number(unitCost);
+if(Number(i.cantidad_envase)>0&&i.precio_compra!=null){let n=Math.ceil(q/(Number(i.cantidad_envase)*factor(i.unidad_compra)));let c=n*Number(i.precio_compra);buyCost+=c;el('div','Comprar '+n+' envase(s) de '+i.cantidad_envase+' '+i.unidad_compra+' · '+money(c),a);}else unknown=true;
 }
-el('p','Coste estimado registrado: '+money(cost),v);
+el('p','Coste de ingredientes utilizados: '+money(cost),v);el('p','Compra de envases completos: '+money(buyCost),v);
 el('small','No descuenta existencias. Revisa que todas las recetas estén completas y que las unidades coincidan.',v);
 if(unknown)el('p','Hay ingredientes sin precio.',v);
 }
