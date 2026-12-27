@@ -54,6 +54,7 @@ nav button.active{background:#60351F;color:white;border-color:#60351F}
 @media print{body:has(#print-albaran) *{visibility:hidden}body:has(#print-albaran) #print-albaran,body:has(#print-albaran) #print-albaran *{visibility:visible}body:has(#print-albaran) #print-albaran{position:absolute;left:0;top:0;width:100%;color:#000;background:white}body:has(#print-albaran) #print-albaran tr{break-inside:avoid}}
 
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid #DF8A36;outline-offset:2px}
+#print-albaran{background:white;color:#60351f;padding:14px;overflow-wrap:anywhere}.alb-head{display:flex;align-items:center;gap:12px}.alb-parties{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.alb-parties>div{background:#f7f1e5;border:1px solid #d8c4ae;padding:8px;font-size:12px}.alb-sign{border:1px solid #d8c4ae;min-height:85px;padding:8px;margin:12px 0;font-size:12px}#print-albaran th{background:#60351f;color:white}#print-albaran tr:nth-child(even){background:#f7f1e5}@page{size:A4;margin:12mm}@media print{#print-albaran{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}.alb-parties,.alb-sign{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -92,7 +93,7 @@ const states=['Pendiente','En preparación','Preparado','Entregado','Cancelado']
 const methods=['Efectivo','Bizum','Tarjeta','Transferencia','Otro'];
 const names={clientes:'Clientes',productos:'Tartas',ingredientes:'Ingredientes',recetas:'Recetas',gastos:'Gastos',pagos:'Pagos',detalles_pedido:'Líneas de pedido'};
 const schema={
-clientes:['nombre','tipo_cliente','telefono','notas'],
+clientes:['nombre','tipo_cliente','telefono','email','razon_social','nif','domicilio_fiscal','direccion_entrega','notas'],
 productos:['nombre','tamano','raciones','precio','precio_restaurante','activo'],
 ingredientes:['nombre','unidad','coste_unidad'],
 recetas:['producto_id','ingrediente_id','cantidad'],
@@ -101,7 +102,7 @@ pagos:['pedido_id','importe','fecha','metodo'],
 detalles_pedido:['pedido_id','producto_id','cantidad','precio_unitario'],
 pedidos:['cliente_id','fecha_entrega','hora_entrega','estado','observaciones']
 };
-const labels={
+const labels={razon_social:'Razón social',nif:'NIF/CIF',domicilio_fiscal:'Domicilio fiscal',direccion_entrega:'Dirección de entrega',email:'Correo electrónico',nombre_comercial:'Nombre comercial',
 cliente_id:'Cliente',producto_id:'Tarta',ingrediente_id:'Ingrediente',pedido_id:'Pedido',
 tipo_cliente:'Tipo de cliente',precio:'Precio particular',precio_restaurante:'Precio restaurante',raciones:'Raciones',tamano:'Tamaño',coste_unidad:'Coste por unidad',precio_unitario:'Precio unitario',
 fecha_entrega:'Fecha de entrega',hora_entrega:'Hora de entrega',metodo:'Método de pago',telefono:'Teléfono'
@@ -205,6 +206,7 @@ e.preventDefault();save.disabled=true;
 try{
 let payload={};
 for(let [k,x] of Object.entries(fields)){
+if(t==='clientes'&&x.value===''&&['email','razon_social','nif','domicilio_fiscal','direccion_entrega','telefono','notas'].includes(k))payload[k]=null;
 if(x.value!=='')payload[k]=k==='activo'?x.value==='true':x.type==='number'?Number(x.value):x.value;
 }
 await query(row?.id?db.from(t).update(payload).eq('id',row.id):db.from(t).insert(payload));
@@ -375,16 +377,18 @@ el('p','Pendiente: '+money(total(id)-paid(id)),v);
 btn('Volver',v,orders,'secondary');
 }
 async function albaran(id){
-if(!confirm('Se asignará un número al albarán si aún no existe. Comprueba que el pedido es definitivo. Las reimpresiones conservarán los datos originales. ¿Continuar?'))return;
+let e=await query(db.from('datos_empresa').select('*').eq('id',1).single());
+if(!['razon_social','nif','domicilio_fiscal','telefono','email'].every(k=>e[k]?.trim())){alert('Completa primero los datos de mi empresa en Configuración.');return;}
+if(!confirm('Se asignará un número si aún no existe. Comprueba los datos del pedido. ¿Continuar?'))return;
 let d=await query(db.rpc('generar_albaran',{p_id:id}));
 let v=title('Albarán'), a=el('div','',v);a.id='print-albaran';
-let img=el('img','',a);img.src='/file_00000000b7d491f4bba2fa447cb4555c.png';img.alt='Logo';img.style.width='110px';
-el('h2','Elia • Entre Tartas',a);el('p','Hechas con muchísimo amor',a);el('h3','ALBARÁN Nº '+String(d.numero).padStart(6,'0'),a);
-el('p','Restaurante: '+d.cliente,a);el('p','Entrega: '+fechaES(d.fecha)+' · '+horaES(d.hora),a);
-let table=el('table','',a);let tr=el('tr','',table);for(let h of ['Tarta','Ud.','Precio','Importe'])el('th',h,tr);
-let sum=0;for(let l of d.lineas){let r=el('tr','',table);let amount=Number(l.precio)*Number(l.cantidad);sum+=amount;for(let x of [l.nombre+' · '+l.tamano,l.cantidad,money(l.precio),money(amount)])el('td',String(x),r);}
-el('h3','Total: '+money(sum),a);el('p','Firma de recepción: ______________________',a);el('small','Justificante de entrega. No es una factura.',a);
-btn('Imprimir / guardar PDF',v,()=>window.print());btn('Volver al pedido',v,()=>orderDetail(id),'secondary');
+let control=el('label','Mostrar precios ',v),check=el('input','',control);check.type='checkbox';check.checked=true;check.style.width='auto';
+function render(){a.replaceChildren();let head=el('div','',a);head.className='alb-head';let img=el('img','',head);img.src='/file_00000000b7d491f4bba2fa447cb4555c.png';img.alt='Logo';img.style.width='90px';let brand=el('div','',head);el('h2','Elia • Entre Tartas',brand);el('p','Hechas con muchísimo amor',brand);
+el('h3','ALBARÁN Nº ALB-'+String(d.fecha).slice(0,4)+'-'+String(d.numero).padStart(4,'0'),a);el('p','Fecha de entrega: '+fechaES(d.fecha),a);el('p','Forma de pago registrada: '+(d.forma_pago||'No consta'),a);
+let parties=el('div','',a);parties.className='alb-parties';for(let [label,obj,name] of [['EMISOR',d.empresa||{},null],['CLIENTE',d.datos_cliente||{},d.cliente]]){let box=el('div','',parties);el('strong',label,box);if(name)el('div',name,box);for(let [k,l] of [['razon_social',''],['nif','NIF: '],['domicilio_fiscal',''],['direccion_entrega','Entrega: '],['telefono','Tel.: '],['email','']])if(obj[k])el('div',l+obj[k],box);}
+let table=el('table','',a),tr=el('tr','',table);for(let h of check.checked?['Descripción','Cant.','Precio unit.','Importe']:['Descripción','Cant.'])el('th',h,tr);let sum=0;for(let l of d.lineas){let r=el('tr','',table),amount=Number(l.precio)*Number(l.cantidad);sum+=amount;for(let x of [l.nombre+' · '+l.tamano,l.cantidad,...(check.checked?[money(l.precio),money(amount)]:[])])el('td',String(x),r);}
+if(check.checked)el('h3','Total: '+money(sum),a);el('h4','OBSERVACIONES',a);el('p','Producto de elaboración artesanal, hecho a mano por Elia. Conservar en refrigeración.',a);el('p','¡Muchas gracias por confiar en Elia • Entre Tartas!',a);let sign=el('div','RECIBIDO Y CONFORME · Firma y sello',a);sign.className='alb-sign';el('small','Justificante de entrega. No es una factura.',a);}
+check.onchange=render;render();btn('Imprimir / guardar PDF',v,()=>window.print());el('small','Para enviar por WhatsApp o correo, guarda el PDF y compártelo desde Descargas.',v);btn('Volver al pedido',v,()=>orderDetail(id),'secondary');
 }
 async function calendar(){
 await refresh();
@@ -469,8 +473,15 @@ btn('Registrar pago',v,()=>edit('pagos',null,accounts));
 btn('Ver gastos',v,()=>list('gastos'));
 btn('Ver pagos',v,()=>list('pagos'));
 }
+async function empresa(){
+let d=await query(db.from('datos_empresa').select('*').eq('id',1).single());
+let v=title('Datos de mi empresa'),f=el('form','',v),fields={};
+for(let k of ['nombre_comercial','razon_social','nif','domicilio_fiscal','telefono','email']){fields[k]=field(f,labels[k]||k,'text',d[k]);fields[k].required=true;}
+let b=el('button','Guardar',f);b.type='submit';f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{let p=Object.fromEntries(Object.entries(fields).map(([k,x])=>[k,x.value.trim()]));await query(db.from('datos_empresa').update(p).eq('id',1).select().single());config();$('msg').textContent='Datos guardados';}catch(e){error(e)}finally{b.disabled=false}};
+btn('Volver',v,config,'secondary');
+}
 function config(){
-let v=title('Configuración');
+let v=title('Configuración');btn('Datos de mi empresa',v,empresa);
 for(let t of ['clientes','productos','ingredientes','recetas'])btn(names[t],v,()=>list(t));
 el('p','Gestiona tus tartas, precios, ingredientes y cantidades por receta.',v);
 }
