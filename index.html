@@ -34,6 +34,22 @@ small{color:#777}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
 .cal button{padding:9px 0;margin:0;min-width:0}
 .cal .empty{background:#eee;color:#555}
+
+header{padding:22px 18px;background:linear-gradient(125deg,#294838,#42654b)}
+header div{font-size:14px;opacity:.9;margin-top:5px}
+nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+nav button{text-align:center;font-size:13px;padding:12px 4px;box-shadow:0 2px 5px #29483809}
+nav span{font-size:21px;margin-bottom:4px}
+nav button.active{background:#294838;color:white;border-color:#294838}
+#view{padding:14px} .dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.dash-stat{background:#edf1e8;border-radius:13px;padding:14px;min-width:0}
+.dash-stat strong{display:block;font-size:25px;margin-top:5px;overflow-wrap:anywhere}
+.dash-stat small{color:#42654b} .dash-next{background:#294838;color:white;border-radius:14px;padding:16px;margin:12px 0}
+.dash-next small{color:#e1ebdd}.dash-next h3{font-size:23px}.dash-next button{background:#f8f4ed;color:#294838}
+.dash-alert{background:#fff0df;border-radius:12px;padding:12px;margin:10px 0;color:#80451e}
+.dash-actions{display:flex;flex-wrap:wrap;gap:4px}.dash-row{border-bottom:1px solid #e1ddd3;padding:10px 0}.dash-row:last-child{border:0}
+#logout,#config{font-size:13px;padding:9px 12px}
+@media(min-width:650px){nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -85,7 +101,7 @@ tipo_cliente:'Tipo de cliente',precio:'Precio particular',precio_restaurante:'Pr
 fecha_entrega:'Fecha de entrega',hora_entrega:'Hora de entrega',metodo:'Método de pago',telefono:'Teléfono'
 };
 let D={};
-let page='Mis pedidos';
+let page='Hoy';
 let month=new Date();
 function el(tag,text,parent){
 let e=document.createElement(tag);
@@ -104,7 +120,7 @@ return b;
 function error(e){$('msg').textContent=e.message||String(e)}
 function title(t){
 $('msg').textContent='';
-let v=$('view');v.replaceChildren();el('h2',t,v);return v;
+let v=$('view');v.replaceChildren();el('h2',t,v); for(const b of $('nav').querySelectorAll('button')){b.classList.toggle('active',b.dataset.page===t);if(b.dataset.page===t)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');} return v;
 }
 async function query(q){
 let {data,error}=await q;
@@ -433,7 +449,27 @@ let v=title('Configuración');
 for(let t of ['clientes','productos','ingredientes','recetas'])btn(names[t],v,()=>list(t));
 el('p','Gestiona tus tartas, precios, ingredientes y cantidades por receta.',v);
 }
+async function dashboard(){
+await refresh();
+let v=title('Hoy'), date=today();
+const fmt=d=>new Date(d+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
+el('p',fmt(date),v);
+let open=D.pedidos.filter(p=>!['Entregado','Cancelado'].includes(p.estado)).sort((a,b)=>(a.fecha_entrega+' '+(a.hora_entrega||'23:59')).localeCompare(b.fecha_entrega+' '+(b.hora_entrega||'23:59')));
+let late=open.filter(p=>p.fecha_entrega<date), due=open.filter(p=>p.fecha_entrega===date), next=open.find(p=>p.fecha_entrega>=date);
+if(late.length){let a=el('div','',v);a.className='dash-alert';el('strong',late.length+' pedido(s) atrasado(s)',a);btn('Revisar pedidos',a,()=>orders(),'secondary');}
+let hero=el('div','',v);hero.className='dash-next';el('small','Próxima entrega',hero);
+if(next){el('h3',client(next.cliente_id),hero);el('div',fmt(next.fecha_entrega)+' · '+(next.hora_entrega?next.hora_entrega.slice(0,5)+' h':'Sin hora fijada'),hero);for(let d of details(next.id))el('div',d.cantidad+' × '+product(d.producto_id),hero);btn('Ver pedido',hero,()=>orderDetail(next.id));}else el('h3','No hay próximas entregas',hero);
+let grid=el('div','',v);grid.className='dash-grid';
+let pending=D.pedidos.filter(p=>p.estado!=='Cancelado').reduce((n,p)=>n+Math.max(0,total(p.id)-paid(p.id)),0);
+for(let [label,value,fn] of [['Entregas hoy',due.length,()=>orders(date)],['Tartas por preparar',Object.values(needed()).reduce((a,b)=>a+b,0),production],['Pedidos abiertos',open.length,()=>orders()],['Pendiente de cobrar (total)',money(pending),()=>orders()]]){let a=el('div','',grid);a.className='dash-stat';el('small',label,a);el('strong',String(value),a);btn('Ver',a,fn,'secondary');}
+el('h3','Entregas de hoy',v);
+if(!due.length)el('p','No tienes entregas pendientes para hoy.',v);
+for(let p of due){let a=el('div','',v);a.className='dash-row';el('strong',(p.hora_entrega?p.hora_entrega.slice(0,5)+' · ':'')+client(p.cliente_id),a);el('div',p.estado,a);for(let d of details(p.id))el('div',d.cantidad+' × '+product(d.producto_id),a);btn('Ver pedido',a,()=>orderDetail(p.id),'secondary');}
+if(late.length){el('h3','Entregas atrasadas',v);for(let p of late){let a=el('div','',v);a.className='dash-row';el('strong',fmt(p.fecha_entrega)+' · '+client(p.cliente_id),a);btn('Ver pedido',a,()=>orderDetail(p.id),'secondary');}}
+el('h3','Accesos rápidos',v);let actions=el('div','',v);actions.className='dash-actions';btn('+ Nuevo pedido',actions,newOrder);btn('Lista de la compra',actions,shopping,'secondary');btn('Actualizar',actions,dashboard,'secondary');
+}
 const menu=[
+['🏠','Hoy',dashboard],
 ['📝','Nuevo pedido',newOrder],
 ['📋','Mis pedidos',orders],
 ['📅','Calendario',calendar],
@@ -443,7 +479,7 @@ const menu=[
 ];
 for(let [icon,name,fn] of menu){
 let b=btn('', $('nav'),()=>fn());
-el('span',icon,b);el('div',name,b);
+b.dataset.page=name;el('span',icon,b);el('div',name,b);
 }
 $('config').onclick=config;
 $('auth').onsubmit=async e=>{
@@ -460,7 +496,7 @@ $('login').hidden=!!session;
 $('app').hidden=!session;
 if(!session){D={};$('view').replaceChildren();return}
 if(event==='INITIAL_SESSION'||event==='SIGNED_IN'){
-try{await orders()}catch(e){error(e)}
+try{await dashboard()}catch(e){error(e)}
 }
 },0);
 });
