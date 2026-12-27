@@ -5,7 +5,7 @@
 <link rel="apple-touch-icon" href="/file_00000000b7d491f4bba2fa447cb4555c.png">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mi obrador · Las Tartas de Elia</title>
+<title>Mi obrador · Elia • Entre Tartas</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
@@ -59,7 +59,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 <body>
 <header>
 <h1>Mi obrador</h1>
-<div>Las Tartas de Elia · Gestión de tartas</div>
+<div>Elia • Entre Tartas · Gestión de tartas</div>
 </header>
 <main>
 <p id="msg" role="alert"></p>
@@ -379,7 +379,7 @@ if(!confirm('Se asignará un número al albarán si aún no existe. Comprueba qu
 let d=await query(db.rpc('generar_albaran',{p_id:id}));
 let v=title('Albarán'), a=el('div','',v);a.id='print-albaran';
 let img=el('img','',a);img.src='/file_00000000b7d491f4bba2fa447cb4555c.png';img.alt='Logo';img.style.width='110px';
-el('h2','Las Tartas de Elia',a);el('h3','ALBARÁN Nº '+String(d.numero).padStart(6,'0'),a);
+el('h2','Elia • Entre Tartas',a);el('p','Hechas con muchísimo amor',a);el('h3','ALBARÁN Nº '+String(d.numero).padStart(6,'0'),a);
 el('p','Restaurante: '+d.cliente,a);el('p','Entrega: '+fechaES(d.fecha)+' · '+horaES(d.hora),a);
 let table=el('table','',a);let tr=el('tr','',table);for(let h of ['Tarta','Ud.','Precio','Importe'])el('th',h,tr);
 let sum=0;for(let l of d.lineas){let r=el('tr','',table);let amount=Number(l.precio)*Number(l.cantidad);sum+=amount;for(let x of [l.nombre+' · '+l.tamano,l.cantidad,money(l.precio),money(amount)])el('td',String(x),r);}
