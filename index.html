@@ -9,21 +9,21 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f8f4ed;color:#344b3b;font:16px system-ui}
-header{background:#294838;color:white;padding:25px}
+body{margin:0;background:#F7F1E5;color:#503321;font:16px system-ui}
+header{background:#60351F;color:white;padding:25px}
 h1{font: bold 34px Georgia;margin:0}
 h2{font: bold 26px Georgia;margin-top:0}
 h3{margin:10px 0}
 main{max-width:900px;margin:auto;padding:16px}
-section,article{background:white;border:1px solid #e1ddd3;border-radius:16px;padding:18px;margin-bottom:12px}
+section,article{background:white;border:1px solid #E2D4C2;border-radius:16px;padding:18px;margin-bottom:12px}
 input,select,textarea,button{font:inherit;padding:12px;border:1px solid #ccc;border-radius:10px;max-width:100%}
 input,select,textarea{width:100%;margin:5px 0 12px;background:white}
-button{background:#294838;color:white;border:0;cursor:pointer;margin:4px 2px}
+button{background:#60351F;color:white;border:0;cursor:pointer;margin:4px 2px}
 button:disabled{opacity:.5}
-.secondary{background:#e8e5dc;color:#294838}
+.secondary{background:#E9DCCB;color:#60351F}
 .danger{background:#a34545}
 nav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:15px 0}
-nav button{background:white;color:#294838;border:1px solid #ddd8cd;text-align:left;padding:17px 12px;margin:0;font-weight:bold}
+nav button{background:white;color:#60351F;border:1px solid #DDCDBB;text-align:left;padding:17px 12px;margin:0;font-weight:bold}
 nav span{display:block;font-size:25px;margin-bottom:8px}
 label{display:block;font-weight:600}
 small{color:#777}
@@ -35,23 +35,25 @@ small{color:#777}
 .cal button{padding:9px 0;margin:0;min-width:0}
 .cal .empty{background:#eee;color:#555}
 
-header{padding:22px 18px;background:linear-gradient(125deg,#294838,#42654b)}
+header{padding:22px 18px;background:linear-gradient(125deg,#60351F,#80563C)}
 header div{font-size:14px;opacity:.9;margin-top:5px}
 nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-nav button{text-align:center;font-size:13px;padding:12px 4px;box-shadow:0 2px 5px #29483809}
+nav button{text-align:center;font-size:13px;padding:12px 4px;box-shadow:0 2px 5px #60351F09}
 nav span{font-size:21px;margin-bottom:4px}
-nav button.active{background:#294838;color:white;border-color:#294838}
+nav button.active{background:#60351F;color:white;border-color:#60351F}
 #view{padding:14px} .dash-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
-.dash-stat{background:#edf1e8;border-radius:13px;padding:14px;min-width:0}
+.dash-stat{background:#F1E7D9;border-radius:13px;padding:14px;min-width:0}
 .dash-stat strong{display:block;font-size:25px;margin-top:5px;overflow-wrap:anywhere}
-.dash-stat small{color:#42654b} .dash-next{background:#294838;color:white;border-radius:14px;padding:16px;margin:12px 0}
-.dash-next small{color:#e1ebdd}.dash-next h3{font-size:23px}.dash-next button{background:#f8f4ed;color:#294838}
+.dash-stat small{color:#80563C} .dash-next{background:#60351F;color:white;border-radius:14px;padding:16px;margin:12px 0}
+.dash-next small{color:#F7E8D6}.dash-next h3{font-size:23px}.dash-next button{background:#F7F1E5;color:#60351F}
 .dash-alert{background:#fff0df;border-radius:12px;padding:12px;margin:10px 0;color:#80451e}
-.dash-actions{display:flex;flex-wrap:wrap;gap:4px}.dash-row{border-bottom:1px solid #e1ddd3;padding:10px 0}.dash-row:last-child{border:0}
+.dash-actions{display:flex;flex-wrap:wrap;gap:4px}.dash-row{border-bottom:1px solid #E2D4C2;padding:10px 0}.dash-row:last-child{border:0}
 #logout,#config{font-size:13px;padding:9px 12px}
 @media(min-width:650px){nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
 #print-albaran table{width:100%;border-collapse:collapse;font-size:13px}#print-albaran td,#print-albaran th{border-bottom:1px solid #ccc;padding:8px 3px;text-align:left;overflow-wrap:anywhere}#print-albaran td:not(:first-child){white-space:nowrap}
 @media print{body:has(#print-albaran) *{visibility:hidden}body:has(#print-albaran) #print-albaran,body:has(#print-albaran) #print-albaran *{visibility:visible}body:has(#print-albaran) #print-albaran{position:absolute;left:0;top:0;width:100%;color:#000;background:white}body:has(#print-albaran) #print-albaran tr{break-inside:avoid}}
+
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid #DF8A36;outline-offset:2px}
 </style>
 </head>
 <body>
