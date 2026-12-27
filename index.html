@@ -100,15 +100,15 @@ const methods=['Efectivo','Bizum','Tarjeta','Transferencia','Otro'];
 const names={clientes:'Clientes',productos:'Tartas',ingredientes:'Ingredientes',recetas:'Recetas',gastos:'Gastos',pagos:'Pagos',detalles_pedido:'Líneas de pedido'};
 const schema={
 clientes:['nombre','tipo_cliente','telefono','email','razon_social','nif','domicilio_fiscal','direccion_entrega','notas'],
-productos:['nombre','tamano','raciones','precio','precio_restaurante','activo'],
-ingredientes:['nombre','categoria','proveedor','cantidad_envase','unidad_compra','precio_compra','fecha_precio'],
+productos:['nombre','tamano','raciones','precio','precio_restaurante','activo','iva_venta','precio_incluye_iva'],
+ingredientes:['nombre','categoria','proveedor','cantidad_envase','unidad_compra','precio_compra','fecha_precio','iva_compra','precio_incluye_iva','iva_deducible'],
 recetas:['producto_id','ingrediente_id','cantidad'],
 gastos:['concepto','importe','fecha'],
 pagos:['pedido_id','importe','fecha','metodo'],
 detalles_pedido:['pedido_id','producto_id','cantidad','precio_unitario'],
 pedidos:['cliente_id','fecha_entrega','hora_entrega','estado','observaciones']
 };
-const labels={nombre:'Nombre',categoria:'Categoría',proveedor:'Proveedor',cantidad_envase:'Cantidad del envase',unidad_compra:'Unidad de compra',precio_compra:'Precio del envase (€)',fecha_precio:'Fecha del precio',unidad:'Unidad de receta',razon_social:'Razón social',nif:'NIF/CIF',domicilio_fiscal:'Domicilio fiscal',direccion_entrega:'Dirección de entrega',email:'Correo electrónico',nombre_comercial:'Nombre comercial',
+const labels={iva_compra:"IVA compra (%)",iva_venta:"IVA venta (%)",precio_incluye_iva:"Precio incluye IVA",iva_deducible:"IVA deducible",nombre:'Nombre',categoria:'Categoría',proveedor:'Proveedor',cantidad_envase:'Cantidad del envase',unidad_compra:'Unidad de compra',precio_compra:'Precio del envase (€)',fecha_precio:'Fecha del precio',unidad:'Unidad de receta',razon_social:'Razón social',nif:'NIF/CIF',domicilio_fiscal:'Domicilio fiscal',direccion_entrega:'Dirección de entrega',email:'Correo electrónico',nombre_comercial:'Nombre comercial',
 cliente_id:'Cliente',producto_id:'Tarta',ingrediente_id:'Ingrediente',pedido_id:'Pedido',
 tipo_cliente:'Tipo de cliente',precio:'Precio particular',precio_restaurante:'Precio restaurante',raciones:'Raciones',tamano:'Tamaño',coste_unidad:'Coste por unidad',precio_unitario:'Precio unitario',
 fecha_entrega:'Fecha de entrega',hora_entrega:'Hora de entrega',metodo:'Método de pago',telefono:'Teléfono'
@@ -176,6 +176,8 @@ function orderOptions(){
 return D.pedidos.map(p=>[p.id,client(p.cliente_id)+' · '+fechaES(p.fecha_entrega)]);
 }
 function options(k){
+if(["iva_compra","iva_venta"].includes(k))return ["0","4","10","21"];
+if(["precio_incluye_iva","iva_deducible"].includes(k))return [["true","Sí"],["false","No"]];
 if(k==='cliente_id')return D.clientes.map(x=>[x.id,x.nombre]);
 if(k==='producto_id')return D.productos.map(x=>[x.id,product(x.id)]);
 if(k==='ingrediente_id')return D.ingredientes.map(x=>[x.id,x.nombre+' ('+x.unidad+')']);
@@ -190,7 +192,11 @@ return null;
 }
 const factor=u=>['kg','l'].includes(u)?1000:1;
 const baseUnit=u=>u==='kg'?'g':u==='l'?'ml':u;
-const ingredientCost=i=>i.precio_compra!=null&&Number(i.cantidad_envase)>0?Number(i.precio_compra)/(Number(i.cantidad_envase)*factor(i.unidad_compra)):i.coste_unidad;
+const taxReady=(x,k)=>x[k]!=null&&x.precio_incluye_iva!=null&&(k==='iva_venta'||x.iva_deducible!=null);
+const netPurchase=(p,i)=>!taxReady(i,'iva_compra')?p:i.precio_incluye_iva?(i.iva_deducible?p/(1+Number(i.iva_compra)/100):p):(i.iva_deducible?p:p*(1+Number(i.iva_compra)/100));
+const ingredientCost=i=>i.precio_compra!=null&&Number(i.cantidad_envase)>0?netPurchase(Number(i.precio_compra),i)/(Number(i.cantidad_envase)*factor(i.unidad_compra)):i.coste_unidad;
+const taxFields=(f,kind)=>Object.fromEntries([kind,'precio_incluye_iva',...(kind==='iva_compra'?['iva_deducible']:[])].map(k=>[k,f[k].value===''?null:k===kind?Number(f[k].value):f[k].value==='true']));
+
 async function edit(t,row=null,back=null){
 await refresh();
 let v=title((row?'Editar ':'Añadir ')+(names[t]||'pedido'));
@@ -206,8 +212,8 @@ if(t==='ingredientes'){
 for(let k of ['nombre','cantidad_envase','unidad_compra','precio_compra','fecha_precio'])fields[k].required=true;
 fields.cantidad_envase.min='0.001';
 let preview=el('p','',f);
-const show=()=>{let u=fields.unidad_compra.value,q=Number(fields.cantidad_envase.value),p=Number(fields.precio_compra.value);preview.textContent=u&&q>0&&fields.precio_compra.value!==''?'Coste por '+baseUnit(u)+': '+(p/(q*factor(u))).toFixed(6).replace('.',',')+' €':'';};
-for(let k of ['cantidad_envase','unidad_compra','precio_compra'])fields[k].addEventListener('input',show);show();
+const show=()=>{let u=fields.unidad_compra.value,q=Number(fields.cantidad_envase.value),p=Number(fields.precio_compra.value);preview.textContent=u&&q>0&&fields.precio_compra.value!==''?'Coste por '+baseUnit(u)+': '+(netPurchase(p,taxFields(fields,'iva_compra'))/(q*factor(u))).toFixed(6).replace('.',',')+' €':'';};
+for(let k of ['cantidad_envase','unidad_compra','precio_compra','iva_compra','precio_incluye_iva','iva_deducible'])fields[k].addEventListener('input',show);show();
 }
 if(t==='recetas'){for(let k of schema[t])fields[k].required=true;fields.cantidad.min='0.001';let hint=el('p','',f);const show=()=>hint.textContent='Introduce la cantidad en '+(find('ingredientes',fields.ingrediente_id.value).unidad||'la unidad del ingrediente');fields.ingrediente_id.onchange=fields.cantidad.oninput=()=>{show();let c=ingredientCost(find('ingredientes',fields.ingrediente_id.value));if(c!=null&&fields.cantidad.value)hint.textContent+=' · Coste: '+money(Number(fields.cantidad.value)*Number(c));};fields.cantidad.oninput();}
 if(t==='detalles_pedido'){
@@ -227,6 +233,7 @@ for(let [k,x] of Object.entries(fields)){
 if(t==='clientes'&&x.value===''&&['email','razon_social','nif','domicilio_fiscal','direccion_entrega','telefono','notas'].includes(k))payload[k]=null;
 if(x.value!=='')payload[k]=k==='activo'?x.value==='true':x.type==='number'?Number(x.value):x.value;
 }
+if(t==='ingredientes'||t==='productos')Object.assign(payload,taxFields(fields,t==='ingredientes'?'iva_compra':'iva_venta'));
 if(t==='ingredientes'){
 let u=baseUnit(payload.unidad_compra);if(row?.id&&row.unidad!==u&&D.recetas.some(r=>r.ingrediente_id===row.id))throw Error('No puedes cambiar la unidad de un ingrediente utilizado en recetas.');
 payload.unidad=u;payload.coste_unidad=payload.precio_compra/(payload.cantidad_envase*factor(payload.unidad_compra));payload.proveedor=fields.proveedor.value||null;payload.categoria=fields.categoria.value||'Ingredientes';
@@ -247,11 +254,11 @@ await (back?back():list(t));
 function recipeCost(r){let i=find('ingredientes',r.ingrediente_id),c=ingredientCost(i);return c==null||!Number.isFinite(Number(c))?null:Number(c)*Number(r.cantidad);}
 async function recipeList(){
 await refresh();let v=title('Recetas y escandallos');
-el('p','Costes actuales y estimaciones por tarta. Completa la receta y los embalajes. Los márgenes no descuentan impuestos ni otros gastos generales.',v);
-for(let p of D.productos){let a=el('article','',v);el('h3',product(p.id),a);let rows=D.recetas.filter(r=>r.producto_id===p.id);let sum=0,pack=0,missing=false;let lines=el('details','');lines.className='recipe-lines';el('summary','Ver ingredientes ('+rows.length+')',lines);
+el('p','Costes actuales y estimaciones por tarta. Completa la receta y los embalajes. Los márgenes usan importes sin IVA deducible cuando está configurado. Otros costes son estimaciones; no incluyen IRPF ni gastos generales.',v);
+for(let p of D.productos){let a=el('article','',v);el('h3',product(p.id),a);let rows=D.recetas.filter(r=>r.producto_id===p.id);let sum=0,pack=0,missing=false;let pending=rows.some(r=>!taxReady(find('ingredientes',r.ingrediente_id),'iva_compra')); let lines=el('details','');lines.className='recipe-lines';el('summary','Ver ingredientes ('+rows.length+')',lines);
 for(let r of rows){let i=find('ingredientes',r.ingrediente_id),c=recipeCost(r);if(c===null)missing=true;else if(searchNorm(i.categoria).startsWith('embalaj'))pack+=c;else sum+=c;let line=el('div','',lines);line.className='recipe-line';let info=el('div','',line);el('strong',(i.nombre||'Ingrediente')+' · '+r.cantidad+' '+(i.unidad||''),info);el('div',c===null?'Sin coste':money(c),info);let actions=el('div','',line);btn('Editar',actions,()=>edit('recetas',r,recipeList),'secondary');btn('Eliminar',actions,async()=>{if(!confirm('¿Quitar este ingrediente de esta receta?'))return;await query(db.from('recetas').delete().eq('id',r.id));await recipeList();},'danger');}
 let cfg=p.costes_elaboracion;let extra=cfg?Number(cfg.minutos)*Number(cfg.tarifa)/60+Number(cfg.electricidad)+Number(cfg.limpieza)+Number(cfg.desgaste):0;let total=sum+pack+extra;
-if(!rows.length)el('p','Sin ingredientes registrados.',a);else {el('div','Ingredientes: '+money(sum),a);el('div','Embalajes: '+money(pack),a);if(cfg){el('div','Mano de obra: '+money(Number(cfg.minutos)*Number(cfg.tarifa)/60),a);el('div','Electricidad ('+cfg.lugar+'): '+money(cfg.electricidad),a);el('div','Agua y limpieza: '+money(cfg.limpieza),a);el('div','Desgaste: '+money(cfg.desgaste),a);}else el('p','Costes de elaboración pendientes.',a);el('h3','Coste provisional: '+money(total),a);if(Number(p.raciones)>0)el('div','Coste por ración: '+money(total/Number(p.raciones)),a);if(missing)el('p','Faltan precios de ingredientes.',a);else for(let [label,price] of [['Particular',p.precio],['Restaurante',p.precio_restaurante]]){if(price!=null){let n=Number(price);el('div',label+': '+money(n)+' · margen provisional '+money(n-total)+(n>0?' ('+((n-total)/n*100).toFixed(1)+' %)':''),a);}}}
+if(!rows.length)el('p','Sin ingredientes registrados.',a);else {el('div','Ingredientes: '+money(sum),a);el('div','Embalajes: '+money(pack),a);if(cfg){el('div','Mano de obra: '+money(Number(cfg.minutos)*Number(cfg.tarifa)/60),a);el('div','Electricidad ('+cfg.lugar+'): '+money(cfg.electricidad),a);el('div','Agua y limpieza: '+money(cfg.limpieza),a);el('div','Desgaste: '+money(cfg.desgaste),a);}else el('p','Costes de elaboración pendientes.',a);el('h3','Coste provisional: '+money(total),a);if(Number(p.raciones)>0)el('div','Coste por ración: '+money(total/Number(p.raciones)),a);if(missing||pending||!taxReady(p,'iva_venta'))el('p','Margen pendiente: completa precios e IVA de ingredientes y venta. Coste provisional con IVA sin confirmar.',a);else for(let [label,price] of [['Particular',p.precio],['Restaurante',p.precio_restaurante]]){if(price!=null){let n=Number(price)/(p.precio_incluye_iva?1+Number(p.iva_venta)/100:1);el('div',label+' (sin IVA): '+money(n)+' · margen provisional '+money(n-total)+(n>0?' ('+((n-total)/n*100).toFixed(1)+' %)':''),a);}}}
 btn('Costes de elaboración',a,()=>editProductionCosts(p.id),'secondary');
 if(rows.length)a.append(lines);btn('Añadir ingredientes',a,()=>recipeAdd(p.id));}
 btn('Configuración',v,config,'secondary');}
@@ -262,22 +269,23 @@ async function ingredientBatch(){
 await refresh();let v=title('Añadir varios ingredientes'),f=el('form','',v),wrap=el('div','',f),rows=[];
 el('p','Completa una ficha por ingrediente. Guarda todas juntas. Para cambiar precios de ingredientes existentes, utiliza Editar.',v);
 function add(){let a=el('article','',wrap),fields={};for(let k of schema.ingredientes){let opts=options(k),type=opts?'select':k==='fecha_precio'?'date':['cantidad_envase','precio_compra'].includes(k)?'number':'text';fields[k]=field(a,labels[k],type,k==='categoria'?'Ingredientes':k==='fecha_precio'?today():'',opts||[]);}
-for(let k of ['nombre','cantidad_envase','unidad_compra','precio_compra','fecha_precio'])fields[k].required=true;fields.cantidad_envase.min='0.001';let hint=el('p','',a);let update=()=>{let u=fields.unidad_compra.value,q=Number(fields.cantidad_envase.value),p=Number(fields.precio_compra.value);hint.textContent=u&&q>0&&fields.precio_compra.value!==''?'Coste por '+baseUnit(u)+': '+(p/(q*factor(u))).toFixed(6).replace('.',',')+' €':'';};for(let k of ['cantidad_envase','unidad_compra','precio_compra'])fields[k].addEventListener('input',update);let row={a,fields};rows.push(row);btn('Quitar ficha',a,()=>{if(rows.length>1){rows.splice(rows.indexOf(row),1);a.remove();}},'secondary');}
-add();btn('+ Añadir otro ingrediente',f,add,'secondary');let save=el('button','Guardar todos los ingredientes',f);save.type='submit';let status=el('p','',f);f.onsubmit=async e=>{e.preventDefault();save.disabled=true;status.textContent='';try{let data=rows.map(({fields:x})=>{let nombre=x.nombre.value.trim(),u=x.unidad_compra.value,q=Number(x.cantidad_envase.value),p=Number(x.precio_compra.value);if(!nombre||!['g','kg','ml','l','ud'].includes(u)||!Number.isFinite(q)||q<=0||x.precio_compra.value===''||!Number.isFinite(p)||p<0||!x.fecha_precio.value)throw Error('Revisa los datos de '+(nombre||'cada ingrediente'));return {nombre,categoria:x.categoria.value.trim()||'Ingredientes',proveedor:x.proveedor.value.trim()||null,cantidad_envase:q,unidad_compra:u,precio_compra:p,fecha_precio:x.fecha_precio.value,unidad:baseUnit(u),coste_unidad:p/(q*factor(u))};});let norm=x=>x.trim().toLocaleLowerCase('es');let seen=new Set(D.ingredientes.map(x=>norm(x.nombre)));for(let x of data){let n=norm(x.nombre);if(seen.has(n))throw Error('Ingrediente repetido: '+x.nombre+'. Edita el existente o usa un nombre distinto.');seen.add(n);}await query(db.from('ingredientes').insert(data));status.textContent='Ingredientes guardados.';try{await list('ingredientes');}catch(err){status.textContent='Guardados. Vuelve a Ingredientes para actualizar la lista.';error(err);}return;}catch(err){status.textContent=err.message||String(err);error(err);save.disabled=false;}};btn('Volver',v,()=>list('ingredientes'),'secondary');}
+for(let k of ['nombre','cantidad_envase','unidad_compra','precio_compra','fecha_precio'])fields[k].required=true;fields.cantidad_envase.min='0.001';let hint=el('p','',a);let update=()=>{let u=fields.unidad_compra.value,q=Number(fields.cantidad_envase.value),p=Number(fields.precio_compra.value);hint.textContent=u&&q>0&&fields.precio_compra.value!==''?'Coste por '+baseUnit(u)+': '+(netPurchase(p,taxFields(fields,'iva_compra'))/(q*factor(u))).toFixed(6).replace('.',',')+' €':'';};for(let k of ['cantidad_envase','unidad_compra','precio_compra','iva_compra','precio_incluye_iva','iva_deducible'])fields[k].addEventListener('input',update);let row={a,fields};rows.push(row);btn('Quitar ficha',a,()=>{if(rows.length>1){rows.splice(rows.indexOf(row),1);a.remove();}},'secondary');}
+add();btn('+ Añadir otro ingrediente',f,add,'secondary');let save=el('button','Guardar todos los ingredientes',f);save.type='submit';let status=el('p','',f);f.onsubmit=async e=>{e.preventDefault();save.disabled=true;status.textContent='';try{let data=rows.map(({fields:x})=>{let nombre=x.nombre.value.trim(),u=x.unidad_compra.value,q=Number(x.cantidad_envase.value),p=Number(x.precio_compra.value);if(!nombre||!['g','kg','ml','l','ud'].includes(u)||!Number.isFinite(q)||q<=0||x.precio_compra.value===''||!Number.isFinite(p)||p<0||!x.fecha_precio.value)throw Error('Revisa los datos de '+(nombre||'cada ingrediente'));return {nombre,categoria:x.categoria.value.trim()||'Ingredientes',proveedor:x.proveedor.value.trim()||null,cantidad_envase:q,unidad_compra:u,precio_compra:p,fecha_precio:x.fecha_precio.value,unidad:baseUnit(u),coste_unidad:p/(q*factor(u)),...taxFields(x,'iva_compra')};});let norm=x=>x.trim().toLocaleLowerCase('es');let seen=new Set(D.ingredientes.map(x=>norm(x.nombre)));for(let x of data){let n=norm(x.nombre);if(seen.has(n))throw Error('Ingrediente repetido: '+x.nombre+'. Edita el existente o usa un nombre distinto.');seen.add(n);}await query(db.from('ingredientes').insert(data));status.textContent='Ingredientes guardados.';try{await list('ingredientes');}catch(err){status.textContent='Guardados. Vuelve a Ingredientes para actualizar la lista.';error(err);}return;}catch(err){status.textContent=err.message||String(err);error(err);save.disabled=false;}};btn('Volver',v,()=>list('ingredientes'),'secondary');}
+async function taxBatch(){await refresh();let v=title('IVA de ingredientes'),f=el('form','',v),rows=[];el('p','Consulta la factura. Los precios originales no se modifican. Deja sin seleccionar lo que no conozcas.',f);for(let i of D.ingredientes){let a=el('article','',f),x={};el('strong',i.nombre+' · '+money(i.precio_compra),a);for(let k of ['iva_compra','precio_incluye_iva','iva_deducible'])x[k]=field(a,labels[k],'select',String(i[k]??''),options(k));rows.push({i,x});}let b=el('button','Guardar IVA',f);b.type='submit';f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{for(let {i,x} of rows){let p=taxFields(x,'iva_compra');if(Object.keys(p).some(k=>p[k]!== (k==='iva_compra'&&i[k]!=null?Number(i[k]):i[k]??null)))await query(db.from('ingredientes').update(p).eq('id',i.id));}await list('ingredientes');}catch(e){error(e);b.disabled=false;}};btn('Volver',v,()=>list('ingredientes'),'secondary');}
 function searchNorm(x){return String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
 async function list(t){
 if(t==='recetas')return recipeList();
 await refresh();
 let v=title(names[t]||t);
 btn('Añadir',v,()=>edit(t));
-if(t==='ingredientes')btn('Añadir varios ingredientes',v,ingredientBatch,'secondary');
+if(t==='ingredientes'){btn('Añadir varios ingredientes',v,ingredientBatch,'secondary');btn('Configurar IVA de ingredientes',v,taxBatch,'secondary');}
 let catalog=v,search,category;
 if(t==='ingredientes'){search=field(v,'Buscar ingrediente','search');search.placeholder='Ej. queso, azúcar…';category=field(v,'Filtrar por categoría','select','',[...new Set(D[t].map(r=>r.categoria||'Sin categoría'))].sort());category.options[0].textContent='Todas las categorías';catalog=el('div','',v);}
 let cards=[];
 for(let r of D[t]){
 let a=el('article','',catalog);cards.push({a,r});
 for(let [k,val] of Object.entries(r)){
-if(val===null||k==='id'||k==='creado_en')continue;
+if(val===null||k==='id'||k==='creado_en'||k==='costes_elaboracion')continue;
 let text=val;
 if(k==='cliente_id')text=client(val);
 if(k==='producto_id')text=product(val);
@@ -288,7 +296,7 @@ text=client(p.cliente_id)+' · '+fechaES(p.fecha_entrega);
 }
 if(k==='fecha'||k==='fecha_entrega')text=fechaES(val);
 if(k==='hora_entrega')text=horaES(val);
-if(/precio|importe|coste/.test(k))text=money(val);
+if(/precio|importe|coste/.test(k)&&k!=='precio_incluye_iva')text=money(val);if(['precio_incluye_iva','iva_deducible'].includes(k))text=val?'Sí':'No';if(['iva_compra','iva_venta'].includes(k))text=val+' %';
 if(k==='fecha_precio')text=fechaES(val);
 if(t==='ingredientes'&&k==='coste_unidad')text=Number(ingredientCost(r)).toFixed(6).replace('.',',')+' € / '+r.unidad;
 el('div',(labels[k]||k.replaceAll('_',' '))+': '+text,a);
