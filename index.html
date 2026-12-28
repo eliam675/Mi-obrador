@@ -115,6 +115,15 @@ fecha_entrega:'Fecha de entrega',hora_entrega:'Hora de entrega',metodo:'Método 
 };
 let D={};
 let page='Hoy';
+let activeUser=null, currentRoute=null;
+const storageKey=()=>activeUser?'obrador-nav-v1:'+activeUser:null;
+function readNav(){try{return JSON.parse(sessionStorage.getItem(storageKey())||'null')}catch{return null}}
+function writeNav(value){try{if(storageKey())sessionStorage.setItem(storageKey(),JSON.stringify(value))}catch{}}
+function rememberRoute(route){currentRoute=route;writeNav({route});}
+function saveDraft(){if(!currentRoute||!['ingredientEdit','taxBatch'].includes(currentRoute[0]))return;let f=$('view').querySelector('form');if(!f)return;let fields=[...f.querySelectorAll('input,select,textarea')];writeNav({route:currentRoute,draft:fields.map(x=>x.type==='checkbox'?x.checked:x.value)});}
+$('view').addEventListener('input',saveDraft);$('view').addEventListener('change',saveDraft);
+function restoreDraft(saved){let f=$('view').querySelector('form');if(!f||!Array.isArray(saved?.draft))return;let fields=[...f.querySelectorAll('input,select,textarea')];if(fields.length!==saved.draft.length)return;fields.forEach((x,i)=>{if(x.type==='checkbox')x.checked=!!saved.draft[i];else x.value=saved.draft[i]});fields.forEach(x=>x.dispatchEvent(new Event('input')));}
+
 let month=new Date();
 function el(tag,text,parent){
 let e=document.createElement(tag);
@@ -132,6 +141,7 @@ return b;
 }
 function error(e){$('msg').textContent=e.message||String(e)}
 function title(t){
+currentRoute=null;writeNav({route:['dashboard']});
 $('msg').textContent='';
 let v=$('view');v.replaceChildren();el('h2',t,v); for(const b of $('nav').querySelectorAll('button')){b.classList.toggle('active',b.dataset.page===t);if(b.dataset.page===t)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');} return v;
 }
@@ -199,7 +209,7 @@ const taxFields=(f,kind)=>Object.fromEntries([kind,'precio_incluye_iva',...(kind
 
 async function edit(t,row=null,back=null){
 await refresh();
-let v=title((row?'Editar ':'Añadir ')+(names[t]||'pedido'));
+let v=title((row?'Editar ':'Añadir ')+(names[t]||'pedido'));if(t==='ingredientes')rememberRoute(['ingredientEdit',row?.id||null]);else rememberRoute(['list',t]);
 let f=el('form','',v),fields={};
 for(let k of schema[t]){
 let opts=options(k);
@@ -253,7 +263,7 @@ await (back?back():list(t));
 }
 function recipeCost(r){let i=find('ingredientes',r.ingrediente_id),c=ingredientCost(i);return c==null||!Number.isFinite(Number(c))?null:Number(c)*Number(r.cantidad);}
 async function recipeList(){
-await refresh();let v=title('Recetas y escandallos');
+await refresh();let v=title('Recetas y escandallos');rememberRoute(['list','recetas']);
 el('p','Costes actuales y estimaciones por tarta. Completa la receta y los embalajes. Los márgenes usan importes sin IVA deducible cuando está configurado. Otros costes son estimaciones; no incluyen IRPF ni gastos generales.',v);
 for(let p of D.productos){let a=el('article','',v);el('h3',product(p.id),a);let rows=D.recetas.filter(r=>r.producto_id===p.id);let sum=0,pack=0,missing=false;let pending=rows.some(r=>!taxReady(find('ingredientes',r.ingrediente_id),'iva_compra')); let lines=el('details','');lines.className='recipe-lines';el('summary','Ver ingredientes ('+rows.length+')',lines);
 for(let r of rows){let i=find('ingredientes',r.ingrediente_id),c=recipeCost(r);if(c===null)missing=true;else if(searchNorm(i.categoria).startsWith('embalaj'))pack+=c;else sum+=c;let line=el('div','',lines);line.className='recipe-line';let info=el('div','',line);el('strong',(i.nombre||'Ingrediente')+' · '+r.cantidad+' '+(i.unidad||''),info);el('div',c===null?'Sin coste':money(c),info);let actions=el('div','',line);btn('Editar',actions,()=>edit('recetas',r,recipeList),'secondary');btn('Eliminar',actions,async()=>{if(!confirm('¿Quitar este ingrediente de esta receta?'))return;await query(db.from('recetas').delete().eq('id',r.id));await recipeList();},'danger');}
@@ -266,17 +276,17 @@ async function editProductionCosts(pid){await refresh();let p=find('productos',p
 async function recipeAdd(pid){await refresh();let v=title('Ingredientes · '+product(pid)),f=el('form','',v),wrap=el('div','',f),rows=[];let used=new Set(D.recetas.filter(r=>r.producto_id===pid).map(r=>r.ingrediente_id));let opts=options('ingrediente_id').filter(x=>!used.has(x[0]));if(!opts.length){el('p','No hay más ingredientes disponibles. Añádelos primero en Configuración → Ingredientes.',v);btn('Volver',v,recipeList,'secondary');return;}
 function add(){let a=el('article','',wrap),search=field(a,'Buscar ingrediente','search'),i=field(a,'Ingrediente','select','',opts),q=field(a,'Cantidad','number'),hint=el('p','',a);search.placeholder='Escribe el nombre';search.oninput=()=>{let selected=i.value,term=searchNorm(search.value);i.replaceChildren();let empty=el('option','Seleccionar',i);empty.value='';for(let [id,name] of opts){if(id===selected||searchNorm(name).includes(term)){let o=el('option',name,i);o.value=id;}}i.value=selected;};i.required=q.required=true;q.min='0.001';let row={i,q,a};rows.push(row);let update=()=>{let x=find('ingredientes',i.value),c=ingredientCost(x);hint.textContent=i.value?'Unidad: '+x.unidad+(q.value&&c!=null?' · Coste: '+money(Number(q.value)*Number(c)):''):'';};i.onchange=q.oninput=update;btn('Quitar línea',a,()=>{if(rows.length===1)return;rows.splice(rows.indexOf(row),1);a.remove();},'secondary');}add();btn('+ Otro ingrediente',f,add,'secondary');let b=el('button','Guardar ingredientes',f);b.type='submit';f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{let data=rows.map(({i,q})=>({producto_id:pid,ingrediente_id:i.value,cantidad:Number(q.value)}));if(new Set(data.map(x=>x.ingrediente_id)).size!==data.length)throw Error('No repitas ingredientes.');if(data.some(x=>!x.ingrediente_id||!Number.isFinite(x.cantidad)||x.cantidad<=0))throw Error('Revisa las cantidades.');await query(db.from('recetas').insert(data));await recipeList();}catch(e){error(e)}finally{b.disabled=false}};btn('Volver',v,recipeList,'secondary');}
 async function ingredientBatch(){
-await refresh();let v=title('Añadir varios ingredientes'),f=el('form','',v),wrap=el('div','',f),rows=[];
+await refresh();let v=title('Añadir varios ingredientes');rememberRoute(['ingredientBatch']);let f=el('form','',v),wrap=el('div','',f),rows=[];
 el('p','Completa una ficha por ingrediente. Guarda todas juntas. Para cambiar precios de ingredientes existentes, utiliza Editar.',v);
 function add(){let a=el('article','',wrap),fields={};for(let k of schema.ingredientes){let opts=options(k),type=opts?'select':k==='fecha_precio'?'date':['cantidad_envase','precio_compra'].includes(k)?'number':'text';fields[k]=field(a,labels[k],type,k==='categoria'?'Ingredientes':k==='fecha_precio'?today():'',opts||[]);}
 for(let k of ['nombre','cantidad_envase','unidad_compra','precio_compra','fecha_precio'])fields[k].required=true;fields.cantidad_envase.min='0.001';let hint=el('p','',a);let update=()=>{let u=fields.unidad_compra.value,q=Number(fields.cantidad_envase.value),p=Number(fields.precio_compra.value);hint.textContent=u&&q>0&&fields.precio_compra.value!==''?'Coste por '+baseUnit(u)+': '+(netPurchase(p,taxFields(fields,'iva_compra'))/(q*factor(u))).toFixed(6).replace('.',',')+' €':'';};for(let k of ['cantidad_envase','unidad_compra','precio_compra','iva_compra','precio_incluye_iva','iva_deducible'])fields[k].addEventListener('input',update);let row={a,fields};rows.push(row);btn('Quitar ficha',a,()=>{if(rows.length>1){rows.splice(rows.indexOf(row),1);a.remove();}},'secondary');}
 add();btn('+ Añadir otro ingrediente',f,add,'secondary');let save=el('button','Guardar todos los ingredientes',f);save.type='submit';let status=el('p','',f);f.onsubmit=async e=>{e.preventDefault();save.disabled=true;status.textContent='';try{let data=rows.map(({fields:x})=>{let nombre=x.nombre.value.trim(),u=x.unidad_compra.value,q=Number(x.cantidad_envase.value),p=Number(x.precio_compra.value);if(!nombre||!['g','kg','ml','l','ud'].includes(u)||!Number.isFinite(q)||q<=0||x.precio_compra.value===''||!Number.isFinite(p)||p<0||!x.fecha_precio.value)throw Error('Revisa los datos de '+(nombre||'cada ingrediente'));return {nombre,categoria:x.categoria.value.trim()||'Ingredientes',proveedor:x.proveedor.value.trim()||null,cantidad_envase:q,unidad_compra:u,precio_compra:p,fecha_precio:x.fecha_precio.value,unidad:baseUnit(u),coste_unidad:p/(q*factor(u)),...taxFields(x,'iva_compra')};});let norm=x=>x.trim().toLocaleLowerCase('es');let seen=new Set(D.ingredientes.map(x=>norm(x.nombre)));for(let x of data){let n=norm(x.nombre);if(seen.has(n))throw Error('Ingrediente repetido: '+x.nombre+'. Edita el existente o usa un nombre distinto.');seen.add(n);}await query(db.from('ingredientes').insert(data));status.textContent='Ingredientes guardados.';try{await list('ingredientes');}catch(err){status.textContent='Guardados. Vuelve a Ingredientes para actualizar la lista.';error(err);}return;}catch(err){status.textContent=err.message||String(err);error(err);save.disabled=false;}};btn('Volver',v,()=>list('ingredientes'),'secondary');}
-async function taxBatch(){await refresh();let v=title('IVA de ingredientes'),f=el('form','',v),rows=[];el('p','Consulta la factura. Los precios originales no se modifican. Deja sin seleccionar lo que no conozcas.',f);for(let i of D.ingredientes){let a=el('article','',f),x={};el('strong',i.nombre+' · '+money(i.precio_compra),a);for(let k of ['iva_compra','precio_incluye_iva','iva_deducible'])x[k]=field(a,labels[k],'select',String(i[k]??''),options(k));rows.push({i,x});}let b=el('button','Guardar IVA',f);b.type='submit';f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{for(let {i,x} of rows){let p=taxFields(x,'iva_compra');if(Object.keys(p).some(k=>p[k]!== (k==='iva_compra'&&i[k]!=null?Number(i[k]):i[k]??null)))await query(db.from('ingredientes').update(p).eq('id',i.id));}await list('ingredientes');}catch(e){error(e);b.disabled=false;}};btn('Volver',v,()=>list('ingredientes'),'secondary');}
+async function taxBatch(){await refresh();let v=title('IVA de ingredientes');rememberRoute(['taxBatch']);let f=el('form','',v),rows=[];el('p','Consulta la factura. Los precios originales no se modifican. Deja sin seleccionar lo que no conozcas.',f);for(let i of D.ingredientes){let a=el('article','',f),x={};el('strong',i.nombre+' · '+money(i.precio_compra),a);for(let k of ['iva_compra','precio_incluye_iva','iva_deducible'])x[k]=field(a,labels[k],'select',String(i[k]??''),options(k));rows.push({i,x});}let b=el('button','Guardar IVA',f);b.type='submit';f.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{for(let {i,x} of rows){let p=taxFields(x,'iva_compra');if(Object.keys(p).some(k=>p[k]!== (k==='iva_compra'&&i[k]!=null?Number(i[k]):i[k]??null)))await query(db.from('ingredientes').update(p).eq('id',i.id));}await list('ingredientes');}catch(e){error(e);b.disabled=false;}};btn('Volver',v,()=>list('ingredientes'),'secondary');}
 function searchNorm(x){return String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
 async function list(t){
 if(t==='recetas')return recipeList();
 await refresh();
-let v=title(names[t]||t);
+let v=title(names[t]||t);rememberRoute(['list',t]);
 btn('Añadir',v,()=>edit(t));
 if(t==='ingredientes'){btn('Añadir varios ingredientes',v,ingredientBatch,'secondary');btn('Configurar IVA de ingredientes',v,taxBatch,'secondary');}
 let catalog=v,search,category;
@@ -310,7 +320,7 @@ btn('Configuración',v,config,'secondary');
 }
 async function newOrder(){
 await refresh();
-let v=title('Nuevo pedido');
+let v=title('Nuevo pedido');rememberRoute(['newOrder']);
 let f=el('form','',v);
 let c=field(f,'Cliente','select','',[...D.clientes.map(x=>[x.id,x.nombre]),['new','Nuevo cliente']]);
 let n=field(f,'Nombre del nuevo cliente');
@@ -388,7 +398,7 @@ error(e);
 }
 async function orders(day=null){
 await refresh();
-let v=title(day?'Entregas · '+fechaES(day):'Mis pedidos');
+let v=title(day?'Entregas · '+fechaES(day):'Mis pedidos');rememberRoute(['orders',day]);
 btn('+ Nuevo pedido',v,newOrder);
 let filter=field(v,'Filtrar estado','select','Todos',['Todos',...states]);
 let box=el('div','',v);
@@ -415,7 +425,7 @@ filter.onchange=render;render();
 }
 async function orderDetail(id){
 await refresh();
-let p=find('pedidos',id),v=title(client(p.cliente_id));
+let p=find('pedidos',id),v=title(client(p.cliente_id));rememberRoute(['orderDetail',id]);
 el('p','Entrega: '+fechaES(p.fecha_entrega)+' · '+horaES(p.hora_entrega),v);
 el('p','Estado: '+p.estado,v);
 if(p.observaciones)el('p','Observaciones: '+p.observaciones,v);
@@ -474,7 +484,7 @@ download=btn('Descargar PDF',v,save);share=btn('Compartir albarán',v,async()=>{
 }
 async function calendar(){
 await refresh();
-let v=title('Calendario');
+let v=(title('Calendario'),rememberRoute(['calendar']),$('view'));
 let y=month.getFullYear(),m=month.getMonth();
 el('h3',month.toLocaleDateString('es-ES',{month:'long',year:'numeric'}),v);
 btn('‹ Anterior',v,()=>{month=new Date(y,m-1,1);calendar()});
@@ -497,7 +507,7 @@ return counts;
 }
 async function production(){
 await refresh();
-let v=title('Producción'),counts=needed();
+let v=(title('Producción'),rememberRoute(['production']),$('view')),counts=needed();
 for(let p of D.productos){
 let a=el('article','',v);
 el('h3',product(p.id),a);
@@ -507,7 +517,7 @@ el('p','Incluye pedidos pendientes y en preparación.',v);
 }
 async function shopping(){
 await refresh();
-let v=title('Lista de la compra'),counts=needed();
+let v=(title('Lista de la compra'),rememberRoute(['shopping']),$('view')),counts=needed();
 for(let id of Object.keys(counts)){
 if(!D.recetas.some(r=>r.producto_id===id))el('p','⚠️ Falta receta: '+product(id),v);
 }
@@ -528,7 +538,7 @@ if(unknown)el('p','Hay ingredientes sin precio.',v);
 }
 async function accounts(){
 await refresh();
-let v=title('Mis cuentas');
+let v=(title('Mis cuentas'),rememberRoute(['accounts']),$('view'));
 let m=field(v,'Mes','month',today().slice(0,7));
 let box=el('div','',v);
 function render(){
@@ -564,13 +574,13 @@ let b=el('button','Guardar',f);b.type='submit';f.onsubmit=async e=>{e.preventDef
 btn('Volver',v,config,'secondary');
 }
 function config(){
-let v=title('Configuración');btn('Datos de mi empresa',v,empresa);
+let v=title('Configuración');rememberRoute(['config']);btn('Datos de mi empresa',v,empresa);
 for(let t of ['clientes','productos','ingredientes','recetas'])btn(names[t],v,()=>list(t));
 el('p','Gestiona tus tartas, precios, ingredientes y cantidades por receta.',v);
 }
 async function dashboard(){
 await refresh();
-let v=title('Hoy'), date=today();
+let v=(title('Hoy'),rememberRoute(['dashboard']),$('view')), date=today();
 const fmt=d=>new Date(d+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
 el('p',fmt(date),v);
 let open=D.pedidos.filter(p=>!['Entregado','Cancelado'].includes(p.estado)).sort((a,b)=>(a.fecha_entrega+' '+(a.hora_entrega||'23:59')).localeCompare(b.fecha_entrega+' '+(b.hora_entrega||'23:59')));
@@ -608,15 +618,15 @@ let {error:e2}=await db.auth.signInWithPassword({email:$('email').value,password
 $('password').value='';
 if(e2)error(e2);
 };
-$('logout').onclick=()=>db.auth.signOut();
+$('logout').onclick=()=>{try{sessionStorage.removeItem(storageKey())}catch{};return db.auth.signOut()};
+async function resumeNav(saved){let [r,arg]=saved?.route||['dashboard'];switch(r){case 'config':config();break;case 'list':if(schema[arg])await list(arg);else await dashboard();break;case 'ingredientEdit':await refresh();if(arg&&!find('ingredientes',arg).id){await list('ingredientes');break;}await edit('ingredientes',arg?find('ingredientes',arg):null);restoreDraft(saved);break;case 'taxBatch':await taxBatch();restoreDraft(saved);break;case 'ingredientBatch':await ingredientBatch();break;case 'newOrder':await newOrder();break;case 'orders':await orders(arg);break;case 'orderDetail':await refresh();if(find('pedidos',arg).id)await orderDetail(arg);else await orders();break;case 'calendar':await calendar();break;case 'production':await production();break;case 'shopping':await shopping();break;case 'accounts':await accounts();break;default:await dashboard();}}
 db.auth.onAuthStateChange((event,session)=>{
 setTimeout(async()=>{
-$('login').hidden=!!session;
-$('app').hidden=!session;
-if(!session){D={};$('view').replaceChildren();return}
-if(event==='INITIAL_SESSION'||event==='SIGNED_IN'){
-try{await dashboard()}catch(e){error(e)}
-}
+$('login').hidden=!!session;$('app').hidden=!session;
+if(!session){if(event==='SIGNED_OUT'&&activeUser){try{sessionStorage.removeItem(storageKey())}catch{}}activeUser=null;currentRoute=null;D={};$('view').replaceChildren();return;}
+if(activeUser===session.user.id)return;
+activeUser=session.user.id;
+try{await resumeNav(readNav())}catch(e){error(e)}
 },0);
 });
 const editarOriginal = edit;
